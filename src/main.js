@@ -99,6 +99,18 @@ async function boot() {
     return z;
   }
 
+  // a fixed look at the hero from any angle, for inspecting models (compose({ orbit: { yaw, dist, h, look } }))
+  const orbitTrue = new THREE.Vector3();
+  function orbitCamera(h, o) {
+    const a = h.heading + (o.yaw ?? 0);
+    const tx = h.x + (o.tx ?? 0), tz = h.z + (o.tz ?? 0);
+    orbitTrue.set(tx + Math.sin(a) * o.dist, o.h ?? 1.2, tz + Math.cos(a) * o.dist);
+    camera.position.set(orbitTrue.x, orbitTrue.y, orbitTrue.z - origin.z);
+    camera.fov = o.fov ?? 40;
+    camera.updateProjectionMatrix();
+    camera.lookAt(tx, o.look ?? 0.7, tz - origin.z);
+    return orbitTrue;
+  }
   const fadeEl = document.getElementById('fade');
   function step(dt) {
     state.time += dt;
@@ -109,7 +121,8 @@ async function boot() {
     const z = heroAt();
     traffic.update(dt, state.s, state.speed, state.time);
     const h = traffic.heroState;
-    const camTrue = director.frame(h, dt, origin.z);
+    let camTrue = director.frame(h, dt, origin.z);
+    if (state.orbit) camTrue = orbitCamera(h, state.orbit);
     traffic.setCabin(director.id === 'cockpit');
     if (Math.abs(camera.fov - state.lastFov) > 0.05) { lighting.cameraChanged(); state.lastFov = camera.fov; }
 
@@ -236,7 +249,8 @@ async function boot() {
 
   Object.assign(window.__city, {
     /** Jump to a moment for screenshots: { time, shot, s, at } (at = seconds to run after composing). */
-    async compose({ time = null, shot = 'chase', s = null, at = 1.5, side, weather: w = null } = {}) {
+    async compose({ time = null, shot = 'chase', s = null, at = 1.5, side, weather: w = null, orbit = null } = {}) {
+      state.orbit = orbit;
       if (time !== null) tod.set(time);
       if (w) { weather.setMode(w); weather.settle(tod.t); }
       if (s !== null) state.s = s;

@@ -176,7 +176,7 @@ export function createCityMaterials({ atmosphere, textures, ssr = false }) {
     // Asphalt: patched, polished in the wheel tracks.
     const laneF = fract(au.sub(MEDIAN).div(LANE_W));
     const tracks = band(laneF, 0.18, 0.34, 0.02).add(band(laneF, 0.66, 0.82, 0.02)).mul(select(au.greaterThan(MEDIAN), float(1), float(0)));
-    const asphalt = C(0x3a3b3d).mul(n1.mul(0.35).add(1)).mul(n2.mul(0.25).add(1)).mul(n3.mul(0.3).add(1)).mul(float(1).sub(tracks.mul(0.12)));
+    const asphalt = C(0x4d4f52).mul(n1.mul(0.35).add(1)).mul(n2.mul(0.25).add(1)).mul(n3.mul(0.3).add(1)).mul(float(1).sub(tracks.mul(0.12)));
 
     // Paint on the avenue.
     const inJunction = abs(dStreet).lessThan(CROSS_HALF + 0.6);

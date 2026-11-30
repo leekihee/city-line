@@ -27,10 +27,15 @@ await page.addStyleTag({ content: '#loader{display:none!important}' });
 const gpu = await page.evaluate(async () => { const a = await navigator.gpu.requestAdapter(); return a ? `${a.info.vendor} ${a.info.architecture} ${a.info.description}` : 'none'; });
 console.log('adapter:', gpu);
 for (const spec of specs) {
-  const [shot, time, s] = spec.split(':');
-  const r = await page.evaluate((o) => window.__city.compose(o), { shot, time: Number(time), s: s ? Number(s) : null, at: 2 });
+  const [shot, time, s, orbit] = spec.split(':');
+  // orbit as yaw,dist,h e.g. chase:0.1::0.5,6,1.3 looks at the hero from 0.5 rad off its nose
+  const ob = orbit ? orbit.split(',').map(Number) : null;
+  const r = await page.evaluate((o) => window.__city.compose(o), {
+    shot, time: Number(time), s: s ? Number(s) : null, at: 2,
+    orbit: ob ? { yaw: ob[0], dist: ob[1], h: ob[2], look: ob[3] ?? 0.7, fov: ob[4] ?? 40 } : null,
+  });
   await page.waitForTimeout(400);
-  const file = `${out}/${shot}-${time}${s ? '-' + s : ''}.png`;
+  const file = `${out}/${shot}-${time}${s ? '-' + s : ''}${orbit ? '-o' + orbit.replace(/,/g, '_') : ''}.png`;
   await page.screenshot({ path: file });
   console.log(file, JSON.stringify(r));
 }

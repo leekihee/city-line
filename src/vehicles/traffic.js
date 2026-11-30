@@ -7,14 +7,17 @@ import { laneU, LANES } from '../world/config.js';
 import { Rng } from '../core/rng.js';
 import { lin, clamp } from '../core/math.js';
 import { uniform } from 'three/tsl';
+import { createWindscreen } from './windscreen.js';
 
-const KINDS = [['sedan', 5], ['suv', 3], ['hatch', 2], ['taxi', 2], ['bus', 0.6]];
-const LENGTH = { sedan: 4.85, suv: 4.75, hatch: 4.15, taxi: 4.85, bus: 11 };
+const KINDS = [['sedan', 5], ['suv', 3], ['hatch', 2], ['taxi', 2], ['van', 1.2], ['truck', 1], ['bus', 0.6]];
+const LENGTH = { sedan: 4.85, suv: 4.75, hatch: 4.15, taxi: 4.85, van: 5.15, truck: 5.1, bus: 11 };
 const PAINTS = [
   [0xe9e9e6, 5], [0x1a1a1c, 4], [0x9a9da0, 4], [0x5a5e63, 3], [0x2b3b55, 1.5], [0x7a1d1d, 1], [0xd8d4c8, 1.5], [0x3c4a3a, 0.5], [0x1f3550, 1],
 ];
 const BUS_PAINTS = [0x2a6ad1, 0x3aa34a, 0xd23b2b];      // blue trunk, green branch, red express
 const TAXI_PAINTS = [0xf08a24, 0xe6e6e2, 0xbfc2c4];
+const TRUCK_PAINTS = [0x1f4fa0, 0x1f4fa0, 0xe9e9e6, 0x2a62b8];
+const VAN_PAINTS = [[0xe9e9e6, 4], [0x9a9da0, 2], [0x1a1a1c, 2], [0x3c4a5a, 1]];
 const BEHIND = 260;
 const AHEAD = 950;
 export const HERO_LANE = 1;
@@ -34,7 +37,7 @@ export function createTraffic({ scene, world, origin, atmosphere, density = 1 })
   // ---- hero
   const heroPaint = uniform(new THREE.Color(...lin(0x8c0f16)));
   const brake = uniform(0);
-  const heroMat = vehicleMaterial({ atmosphere, instanced: false, brake, paintNode: heroPaint });
+  const heroMat = vehicleMaterial({ atmosphere, instanced: false, brake, paintNode: heroPaint, kind: 'sedan' });
   const hero = new THREE.Group();
   hero.name = 'hero';
   const heroBody = new THREE.Mesh(buildVehicle('sedan', { hero: true, wheels: false }), heroMat);
@@ -44,6 +47,8 @@ export function createTraffic({ scene, world, origin, atmosphere, density = 1 })
   const cabin = new THREE.Mesh(buildInterior('sedan'), heroMat);
   cabin.visible = false;
   hero.add(cabin);
+  const screen = createWindscreen({ atmosphere });
+  hero.add(screen.group);
   const wheelGeo = wheelGeometry(BODY.sedan.wheelR, 0.235, true);
   const wheels = [];
   const B = BODY.sedan;
@@ -68,7 +73,7 @@ export function createTraffic({ scene, world, origin, atmosphere, density = 1 })
     const cap = kind === 'bus' ? 14 : 70;
     const paint = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4);
     geo.setAttribute('iPaint', paint);
-    const mesh = new THREE.InstancedMesh(geo, vehicleMaterial({ atmosphere, instanced: true }), cap);
+    const mesh = new THREE.InstancedMesh(geo, vehicleMaterial({ atmosphere, instanced: true, kind }), cap);
     mesh.count = 0;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
@@ -83,9 +88,9 @@ export function createTraffic({ scene, world, origin, atmosphere, density = 1 })
   function makeCar(dir, lane, s, heroSpeed) {
     let kind = pick(rng, KINDS);
     if (kind === 'bus' && lane !== LANES - 1) kind = 'sedan';
-    const paintHex = kind === 'bus' ? rng.pick(BUS_PAINTS) : kind === 'taxi' ? rng.pick(TAXI_PAINTS) : pick(rng, PAINTS);
+    const paintHex = kind === 'bus' ? rng.pick(BUS_PAINTS) : kind === 'taxi' ? rng.pick(TAXI_PAINTS) : kind === 'truck' ? rng.pick(TRUCK_PAINTS) : kind === 'van' ? pick(rng, VAN_PAINTS) : pick(rng, PAINTS);
     const want = dir > 0 ? heroSpeed * rng.range(0.78, 1.12) : rng.range(11, 17);
-    return { kind, dir, lane, s, v: want, want: kind === 'bus' ? want * 0.85 : want, paint: lin(paintHex), brake: 0 };
+    return { kind, dir, lane, s, v: want, want: kind === 'bus' || kind === 'truck' ? want * 0.88 : want, paint: lin(paintHex), brake: 0 };
   }
 
   function lanes() {
@@ -127,7 +132,7 @@ export function createTraffic({ scene, world, origin, atmosphere, density = 1 })
     heroState,
     beam,
     reset,
-    setCabin(on) { cabin.visible = on; },
+    setCabin(on) { cabin.visible = on; heroState.cabin = on; },
     setPaint(hex) { heroPaint.value.setRGB(...lin(hex)); },
     /** Cars near a true-world point (for the passing-whoosh sound). */
     nearest(x, z) {
@@ -149,6 +154,7 @@ export function createTraffic({ scene, world, origin, atmosphere, density = 1 })
       spin += (heroSpeed * dt) / BODY.sedan.wheelR;
       for (const w of wheels) w.rotation.x = spin;
       beam.intensity = atmosphere.uniforms.lamps.value * 160;
+      screen.update(dt, atmosphere.uniforms.rain.value, !!heroState.cabin);
 
       // ---- traffic
       const byLane = new Map();
