@@ -5,7 +5,7 @@ import * as THREE from 'three/webgpu';
 import {
   Fn, attribute, vec2, vec3, vec4, float, floor, fract, sin, dot, mix, step, smoothstep, select, abs, max, min,
   positionWorld, normalWorldGeometry, texture, fwidth, exp, time, cameraPosition, normalize, reflect, pow, length,
-  uniform, uv, positionLocal, cos, cross,
+  uniform, uv, positionLocal, cos, cross, transformNormalToView, mrt, PI,
 } from 'three/tsl';
 import { lin } from '../core/math.js';
 import {
@@ -22,12 +22,16 @@ const hash21 = (p) => fract(sin(dot(p, vec2(127.1, 311.7))).mul(43758.5453));
 /** 1 inside [a, b] along f, with edges softened to one pixel. */
 const band = (f, a, b, w) => smoothstep(float(a).sub(w), float(a).add(w), f).mul(smoothstep(float(b).add(w), float(b).sub(w), f));
 
-export function createCityMaterials({ atmosphere, textures }) {
+export function createCityMaterials({ atmosphere, textures, ssr = false }) {
   const u = atmosphere.uniforms;
   const noiseTex = texture(textures.noise);
   const lampWarm = C(0xffd3a0);
   // River band (true world z, shifted to scene space each frame) so the far ground opens over the water.
   const river = { band: g(new THREE.Vector2(1e9, 1e9)) };
+  // The avenue's direction near the camera (unit xz), for the lamp reflections on the wet road.
+  const roadDir = g(new THREE.Vector2(0, 1));
+  // Whether screen-space reflections are on: the analytic lamp streaks then give way a little.
+  const ssrOn = g(0);
 
   // ------------------------------------------------------------------ buildings
   function makeBuilding() {
@@ -76,7 +80,7 @@ export function createCityMaterials({ atmosphere, textures }) {
     const wall2 = mix(wall1, wall1.mul(1.12), fin);
     // A little darker where the walls meet the pavement.
     const floorTone = hash21(vec2(cell.y.mul(0.37), seed.mul(0.21))).sub(0.5).mul(0.06).add(1);
-    const wall = wall2.mul(smoothstep(0.0, 2.5, st.y).mul(0.25).add(0.75)).mul(floorTone);
+    const wall = wall2.mul(smoothstep(0.0, 2.5, st.y).mul(0.25).add(0.75)).mul(floorTone).mul(u.wet.mul(-0.22).add(1));
     const roofCol = C(0x77746d).mul(noiseTex.sample(p.xz.div(19)).r.mul(0.5).add(0.75));
 
     // Glass: towers carry a tinted mirror, everything else darker panes.
@@ -221,9 +225,47 @@ export function createCityMaterials({ atmosphere, textures }) {
 
     const colour = select(isAvenue.or(isCross), road,
       select(isK(1), walk, select(isK(2), kerb, select(isK(4), plaza, select(isK(5), lawn, select(isK(6), park, concrete))))));
-    m.colorNode = colour;
     const grass = isK(5).or(isK(6));
-    m.roughnessNode = select(isAvenue.or(isCross), float(0.86).sub(tracks.mul(0.12)).sub(paintW.mul(0.2)), select(grass, float(0.95), float(0.88)));
+    const roughDry = select(isAvenue.or(isCross), float(0.86).sub(tracks.mul(0.12)).sub(paintW.mul(0.2)), select(grass, float(0.95), float(0.88)));
+
+    // ---- rain: everything hard darkens and turns glossy; water stands in the dips, the wheel ruts and
+    // the gutters, and the falling rain rings its surface.
+    const wet = u.wet;
+    const hard = select(grass, float(0.35), float(1));
+    const pn = noiseTex.sample(p.xz.div(9.1)).r.mul(0.62).add(noiseTex.sample(p.xz.div(2.3)).g.mul(0.38));
+    const gutter = smoothstep(ROAD_HALF - 1.1, ROAD_HALF - 0.15, au).mul(select(isAvenue, float(1), float(0)));
+    const roadish = select(isAvenue.or(isCross), float(1), select(isK(1).or(isK(4)), float(0.55), float(0)));
+    const puddle = smoothstep(0.6, 0.66, pn.add(tracks.mul(0.1)).add(gutter.mul(0.16)).add(wet.mul(0.05)))
+      .mul(roadish).mul(smoothstep(0.35, 0.95, wet)).toVar();
+    const wetness = wet.mul(hard);
+    const colourWet = colour.mul(mix(float(1), float(0.5), wetness)).mul(mix(float(1), float(0.72), puddle));
+    m.colorNode = colourWet;
+    m.roughnessNode = mix(mix(roughDry, float(0.24), wetness), float(0.07), puddle);
+
+    // rain rings: one drop per cell at a random moment, the ring spreading and fading
+    const rings = Fn(([scale, seedOff]) => {
+      const cp = p.xz.div(scale).add(seedOff);
+      const id = floor(cp);
+      const h = hash21(id);
+      const centre = vec2(hash21(id.add(3.7)), hash21(id.add(9.1))).mul(0.5).add(0.25);
+      const d = fract(cp).sub(centre);
+      const dist = length(d).add(1e-4);
+      const phase = fract(time.mul(h.mul(0.6).add(0.9)).add(h.mul(17)));
+      const radius = phase.mul(0.42);
+      const x = dist.sub(radius);
+      const wave = sin(x.mul(46)).mul(smoothstep(0.07, 0.0, abs(x))).mul(float(1).sub(phase).pow(2));
+      return d.div(dist).mul(wave);
+    });
+    const ripple = rings(float(0.55), vec2(0)).add(rings(float(0.37), vec2(4.3, 1.7))).mul(u.rain);
+    const tilt = ripple.mul(mix(float(0.06), float(0.32), puddle)).mul(wetness);
+    const nBase = normalWorldGeometry;
+    const nRip = normalize(vec3(tilt.x.negate(), 1, tilt.y.negate()));
+    const flat = nBase.y.greaterThan(0.5);
+    const nWorld = select(flat, nRip, nBase);
+    m.normalNode = transformNormalToView(nWorld);
+
+    // what screen-space reflections may take from this surface (strength, roughness)
+    if (ssr) m.mrtNode = mrt({ ssr: vec2(wetness.mul(roadish.mul(0.4).add(0.12)).add(puddle.mul(0.55)).mul(flat.select(float(1), float(0))), m.roughnessNode) });
 
     // Street lamps: a pool of warm light under each head, both sides, staggered.
     const pool = Fn(([lu]) => {
@@ -244,8 +286,40 @@ export function createCityMaterials({ atmosphere, textures }) {
     const jitter = vec2(hash21(floor(cellP)), hash21(floor(cellP).add(7.3))).sub(0.5).mul(0.5);
     const dP = fract(cellP).sub(0.5).sub(jitter).mul(26);
     const lotPool = select(isK(4).or(isK(5)).or(isK(6)), exp(dot(dP, dP).mul(-1 / 12)).mul(hash21(floor(cellP).add(3.1)).mul(0.6).add(0.5)), float(0));
-    m.emissiveNode = colour.mul(lampWarm).mul(avenuePool.add(crossPool).add(lotPool.mul(0.8))).mul(u.lamps).mul(1.6)
-      .add(colour.mul(vec3(0.05, 0.06, 0.09)).mul(u.lamps));
+
+    // The lamp heads mirrored in the wet road: follow the reflected eye ray up to lamp height, find the
+    // lamp nearest where it arrives on each side, and light this pixel by a sharp GGX lobe toward it.
+    // At a glancing view the lobe stretches into the long streaks of a rainy night.
+    const V = normalize(cameraPosition.sub(p));
+    const Rr = reflect(V.negate(), nWorld);
+    const HEAD = 9.25;
+    const reach = float(HEAD).sub(p.y).div(max(Rr.y, 0.03));
+    const across2 = vec2(roadDir.y, roadDir.x.negate());
+    const qAlong = along.add(dot(Rr.xz, roadDir).mul(reach));
+    const alpha = mix(float(0.16), float(0.055), puddle);
+    const a2 = alpha.mul(alpha);
+    const lampSpec = Fn(([offset, lu]) => {
+      const k = floor(qAlong.sub(offset).div(LAMP_SPACING).add(0.5));
+      const dA = k.mul(LAMP_SPACING).add(offset).sub(along);
+      const dU = float(lu).sub(ru);
+      const Lv = vec3(roadDir.x.mul(dA).add(across2.x.mul(dU)), float(HEAD).sub(p.y), roadDir.y.mul(dA).add(across2.y.mul(dU)));
+      const dist2 = dot(Lv, Lv);
+      const L = Lv.div(dist2.sqrt());
+      const Hh = normalize(L.add(V));
+      const nh = max(dot(nWorld, Hh), 0);
+      const den = nh.mul(nh).mul(a2.sub(1)).add(1);
+      const D = a2.div(den.mul(den).mul(PI));
+      return D.div(dist2.mul(1 / 900).add(1));
+    });
+    const LU = ROAD_HALF - 1.3;
+    const fresW = float(0.04).add(float(0.96).mul(pow(float(1).sub(max(V.y, 0)), 5)));
+    const streaks = lampSpec(float(0), float(-LU)).add(lampSpec(float(LAMP_SPACING / 2), float(LU)))
+      .mul(select(onAvenueLine, float(1), float(0))).mul(fresW).mul(wetness).mul(u.lamps)
+      .mul(ssrOn.mul(-0.35).add(1)).mul(0.06);
+
+    m.emissiveNode = colourWet.mul(lampWarm).mul(avenuePool.add(crossPool).add(lotPool.mul(0.8))).mul(u.lamps).mul(1.6)
+      .add(colourWet.mul(vec3(0.05, 0.06, 0.09)).mul(u.lamps))
+      .add(lampWarm.mul(streaks.min(40)));
     return m;
   }
 
@@ -341,12 +415,15 @@ export function createCityMaterials({ atmosphere, textures }) {
     m.roughnessNode = float(1);
     m.metalnessNode = float(0);
     m.emissiveNode = sky.mul(fres.mul(0.9).add(0.08)).add(C(0xffc27a).mul(lights).mul(2.4)).add(C(0xffb066).mul(skyline).mul(0.9));
+    if (ssr) m.mrtNode = mrt({ ssr: vec2(fres.mul(0.7).add(0.15), 0.08) });
     return m;
   }
 
   const leafTexture = createLeafTexture();
   return {
     river,
+    roadDir,
+    ssrOn,
     building: makeBuilding(),
     ground: makeGround(),
     farGround: makeFarGround(),

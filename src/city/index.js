@@ -9,10 +9,11 @@ import { CHUNK_LEN, FAR_HALF_W, RIVER_WATER_Y } from '../world/config.js';
 const BEHIND = 420;
 
 const KEEP = 260;
+const frame = {};
 
 export function createCity({ scene, origin, world, atmosphere, textures, quality }) {
   const AHEAD = quality.ahead;
-  const mats = createCityMaterials({ atmosphere, textures });
+  const mats = createCityMaterials({ atmosphere, textures, ssr: (quality.ssr ?? 0) > 0 });
   const signMat = mats.makeSigns(createSignAtlas());
   const gen = createGenerator(world, quality);
   const chunks = new Map();         // index -> Group
@@ -144,6 +145,8 @@ export function createCity({ scene, origin, world, atmosphere, textures, quality
     },
     /** Once per frame: the far ground follows the camera; the river band opens it over the water. */
     follow(cameraTrue) {
+      const f = world.road.frameZ(cameraTrue.z, frame);
+      mats.roadDir.value.set(f.tx, f.tz);
       farGround.position.x = Math.round(cameraTrue.x / 64) * 64;
       farGround.position.z = Math.round(cameraTrue.z / 64) * 64 - origin.z;
       const d = world.layout.riverNear(cameraTrue.z, 2600);

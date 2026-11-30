@@ -6,6 +6,8 @@ import { createNoiseTextures } from './render/noise-textures.js';
 import { createAtmosphere } from './render/atmosphere.js';
 import { createLighting } from './render/lighting.js';
 import { createTimeOfDay } from './render/timeofday.js';
+import { createWeather, chooseWeather, WEATHER_ORDER } from './render/weather.js';
+import { createRain } from './render/rain.js';
 import { createOrigin } from './render/origin.js';
 import { LAYER } from './render/globals.js';
 import { createWorld } from './world/world.js';
@@ -23,6 +25,7 @@ const HUD = params.get('hud') !== '0';
 const MAX_SPEED = 33;          // ~120 km/h
 const CRUISE = 15;             // ~54 km/h
 const log = (...a) => console.log('[city]', ...a);
+const WEATHER_LABEL = { auto: 'Auto (rain some evenings)', clear: 'Clear', rain: 'Rain' };
 const quality = chooseQuality(params);
 
 const loaderEl = document.getElementById('loader');
@@ -61,14 +64,18 @@ async function boot() {
   addEventListener('resize', () => { resize(); lighting.cameraChanged(); });
 
   const tod = createTimeOfDay({ start: params.has('time') ? Number(params.get('time')) : 0.08, speed: params.has('dayspeed') ? Number(params.get('dayspeed')) : 1 });
+  const weather = createWeather({ mode: chooseWeather(params), atmosphere });
+  weather.settle(tod.t);
+  let sky = tod.params;
   const applySky = () => {
-    atmosphere.apply(tod.params);
+    sky = weather.apply(tod.params);
+    atmosphere.apply(sky);
     // City air: hazier at distance than open country, with little valley mist.
     const u = atmosphere.uniforms;
     u.fogDensity.value *= 1.9;
     u.valleyDensity.value *= 0.35;
     u.valleyBase.value = -20;
-    lighting.apply(tod.params);
+    lighting.apply(sky);
   };
   applySky();
 
@@ -79,9 +86,11 @@ async function boot() {
   const city = createCity({ scene, origin, world, atmosphere, textures, quality });
   const traffic = createTraffic({ scene, world, origin, atmosphere, density: quality.traffic });
   const director = createDirector({ camera, world });
+  const rain = createRain({ scene, atmosphere, count: quality.rain });
+  city.materials.ssrOn.value = post.ssrOn ? 1 : 0;
   const audio = createAudio();
 
-  const state = { s: road.sOfZ(START_Z), speed: CRUISE, time: 0, timeScale: 1, throttle: 0, lastFov: 0, fade: 0, fading: false };
+  const state = { s: road.sOfZ(START_Z), speed: CRUISE, time: 0, timeScale: 1, throttle: 0, lastFov: 0, fade: 0, fading: false, envRain: 0 };
   let controls = null;
 
   function heroAt() {
@@ -109,20 +118,24 @@ async function boot() {
     city.follow(camTrue);
 
     tod.update(dt);
+    weather.update(dt, tod.t);
+    rain.update(weather.rain);
+    post.setWet(weather.wet);
+    if (Math.abs(weather.rain - state.envRain) > 0.06) { state.envDirty = true; state.envRain = weather.rain; }
     // After night has held a while, fade through black into a new golden hour.
     if (tod.wantsNewDay && !state.fading) {
       state.fading = true;
       fadeEl.classList.add('on');
-      setTimeout(() => { tod.newDay(); state.envDirty = true; fadeEl.classList.remove('on'); state.fading = false; }, 1600);
+      setTimeout(() => { tod.newDay(); weather.newDay(); weather.settle(tod.t); state.envDirty = true; fadeEl.classList.remove('on'); state.fading = false; }, 1600);
     }
     applySky();
-    renderer.toneMappingExposure = tod.params.exposure * 1.12 * (director.id === 'cockpit' ? 1.08 : 1);
+    renderer.toneMappingExposure = sky.exposure * 1.12 * (director.id === 'cockpit' ? 1.08 : 1);
     atmosphere.follow(camTrue, camera, canvas.height);
     atmosphere.update(dt, tod.params, state.envDirty);
     state.envDirty = false;
     audio.update(dt, {
       speed: state.speed, inside: director.id === 'cockpit', throttle: Math.max(0, throttle),
-      passing: traffic.nearest(camTrue.x, camTrue.z),
+      passing: traffic.nearest(camTrue.x, camTrue.z), rain: weather.rain, wet: weather.wet,
     });
   }
 
@@ -162,11 +175,17 @@ async function boot() {
     read: () => {
       const z = road.zOfS(state.s);
       const next = layout.nextStreet(z);
-      return { t: tod.t, speed: state.speed, district: layout.districtAt(z).name, nextStreet: next === null ? null : next - z };
+      return { t: tod.t, rain: weather.rain, speed: state.speed, district: layout.districtAt(z).name, nextStreet: next === null ? null : next - z };
     },
     quality: { current: () => quality, order: ORDER, presets: PRESETS, pick: (id) => switchQuality(id) },
+    weather: { current: () => weather.mode, order: WEATHER_ORDER, pick: (id) => setWeather(id) },
     sound: { state: () => audio.state(), toggle: () => { const was = audio.state(); audio.start(); if (was !== 'waiting') audio.toggleMute(); } },
   });
+  function setWeather(id) {
+    weather.setMode(id);
+    hud.flash(`Weather · ${WEATHER_LABEL[id]}`);
+    hud.syncWeather();
+  }
   director.on('cut', (id) => { hud.shot(id); state.envDirty = state.envDirty; });
   const heroNow = () => traffic.heroState;
   controls = createControls({
@@ -180,7 +199,8 @@ async function boot() {
     onPhoto: () => hud.togglePhoto(),
     onLeavePhoto: () => hud.setPhoto(false),
     isPhoto: () => hud.photo,
-    onHelp: () => hud.flash('1–7 cameras · C driver · D director · W/S speed · Q graphics · H photo · M sound · drag to look', 6000),
+    onHelp: () => hud.flash('1–7 cameras · C driver · D director · W/S speed · R weather · Q graphics · H photo · M sound · drag to look', 6000),
+    onWeather: () => setWeather(WEATHER_ORDER[(WEATHER_ORDER.indexOf(weather.mode) + 1) % WEATHER_ORDER.length]),
     onQuality: () => switchQuality(ORDER[(ORDER.indexOf(quality.id) + 1) % ORDER.length]),
   });
 
@@ -216,8 +236,9 @@ async function boot() {
 
   Object.assign(window.__city, {
     /** Jump to a moment for screenshots: { time, shot, s, at } (at = seconds to run after composing). */
-    async compose({ time = null, shot = 'chase', s = null, at = 1.5, side } = {}) {
+    async compose({ time = null, shot = 'chase', s = null, at = 1.5, side, weather: w = null } = {}) {
       if (time !== null) tod.set(time);
+      if (w) { weather.setMode(w); weather.settle(tod.t); }
       if (s !== null) state.s = s;
       const z = heroAt();
       traffic.reset(state.s, state.speed);
@@ -225,7 +246,7 @@ async function boot() {
       director.start(traffic.heroState, shot, side !== undefined ? { side } : {});
       state.envDirty = true;
       for (let t = 0; t < at; t += 1 / 30) step(1 / 30);
-      if (time !== null) { tod.set(time); state.envDirty = true; step(0); }
+      if (time !== null) { tod.set(time); if (w) weather.settle(tod.t); state.envDirty = true; step(0); }
       await waitForCity(road.zOfS(state.s));
       state.timeScale = 0;
       step(0);
@@ -235,7 +256,7 @@ async function boot() {
     resume() { state.timeScale = 1; },
     setDirector(on) { if (director.director !== on) controls && director.setDirector(heroNow(), on); },
     quality: () => ({ id: quality.id, ao: post.aoOn, resScale, pixelRatio: renderer.getPixelRatio() }),
-    info: () => ({ s: state.s, z: road.zOfS(state.s), speed: state.speed, tod: tod.t, shot: director.id, district: layout.districtAt(road.zOfS(state.s)).kind }),
+    info: () => ({ rain: weather.rain, wet: weather.wet, s: state.s, z: road.zOfS(state.s), speed: state.speed, tod: tod.t, shot: director.id, district: layout.districtAt(road.zOfS(state.s)).kind }),
     stats: () => ({
       fps: Math.round(1000 / (recent.reduce((a, b) => a + b, 0) / Math.max(1, recent.length))),
       drawCalls: renderer.info.render.drawCalls, triangles: renderer.info.render.triangles, chunks: city.chunkCount,

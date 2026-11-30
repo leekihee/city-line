@@ -15,21 +15,22 @@ function clock(t) {
   const h = Math.floor(minutes / 60), m = Math.floor(minutes % 60);
   return `${h}:${String(m).padStart(2, '0')}`;
 }
-function sky(t) {
+function sky(t, rain) {
+  if (rain > 0.3) return t < 0.5 ? 'Overcast · rain' : t < 0.72 ? 'Dusk · rain' : 'Night · rain';
   if (t < 0.3) return 'Golden hour · clear';
   if (t < 0.5) return 'Sunset · high cloud';
   if (t < 0.72) return 'Dusk · city lights';
   return 'Blue hour · night';
 }
 
-export function createHud({ enabled, read, onPhoto, sound, quality }) {
+export function createHud({ enabled, read, onPhoto, sound, quality, weather }) {
   const root = document.createElement('div');
   root.id = 'hud';
   root.innerHTML = `
     <section class="tl"><div class="time">--:--</div><div class="rule"></div><div class="sky"></div></section>
     <section class="tr"><div class="caps">Now passing</div><div class="name"></div><div class="next"></div></section>
     <section class="br"><div class="kmh">0</div><div class="unit">km/h</div><div class="gauge"><i></i></div></section>
-    <nav class="bl"><button class="photo" data-tip="Photo mode (H)">${ICON.photo}</button><button class="sound" data-tip="Sound (M)">${ICON.off}</button><button class="gear" data-tip="Graphics (Q)">${ICON.gear}</button>
+    <nav class="bl"><button class="photo" data-tip="Photo mode (H)">${ICON.photo}</button><button class="sound" data-tip="Sound (M)">${ICON.off}</button><button class="gear" data-tip="Graphics (Q) · Weather (R)">${ICON.gear}</button>
       <div class="menu" role="menu"><div class="caps">Graphics</div></div></nav>
     <div class="label"></div>`;
   document.body.appendChild(root);
@@ -46,12 +47,29 @@ export function createHud({ enabled, read, onPhoto, sound, quality }) {
     b.addEventListener('click', (e) => { e.stopPropagation(); if (id !== cur.id) quality.pick(id); });
     menu.appendChild(b);
   }
+  const wcap = document.createElement('div');
+  wcap.className = 'caps';
+  wcap.style.marginTop = '10px';
+  wcap.textContent = 'Weather';
+  menu.appendChild(wcap);
+  const WL = { auto: 'Auto', clear: 'Clear', rain: 'Rain' };
+  const wButtons = weather.order.map((id) => {
+    const b = document.createElement('button');
+    b.className = 'opt';
+    b.textContent = WL[id] ?? id;
+    b.addEventListener('click', (e) => { e.stopPropagation(); weather.pick(id); });
+    menu.appendChild(b);
+    return [id, b];
+  });
+  const syncWeather = () => { for (const [id, b] of wButtons) b.classList.toggle('on', id === weather.current()); };
+  syncWeather();
   $('.gear').addEventListener('click', (e) => { e.stopPropagation(); menu.classList.toggle('open'); });
   addEventListener('pointerdown', (e) => { if (!menu.contains(e.target) && !e.target.closest?.('.gear')) menu.classList.remove('open'); });
 
   let photo = false, visible = false, labelUntil = 0, lastSound = '';
   return {
     get photo() { return photo; },
+    syncWeather,
     setPhoto(on) { photo = on; root.classList.toggle('photo', on); },
     togglePhoto() { this.setPhoto(!photo); },
     show() { visible = enabled; root.classList.toggle('show', visible); },
@@ -62,7 +80,7 @@ export function createHud({ enabled, read, onPhoto, sound, quality }) {
       if (!visible) return;
       const r = read();
       el.time.textContent = clock(r.t);
-      el.sky.textContent = sky(r.t);
+      el.sky.textContent = sky(r.t, r.rain ?? 0);
       el.name.textContent = r.district;
       el.next.textContent = r.nextStreet !== null ? `Next junction ${Math.max(0, Math.round(r.nextStreet))} m` : '';
       const kmh = Math.round(r.speed * 3.6);

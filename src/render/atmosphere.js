@@ -34,6 +34,8 @@ export function createAtmosphere({ renderer, scene, textures }) {
     groundFill: g(1),                             // share of the sky light that reaches ground and crop
     lamps: g(0),                                  // 0 in daylight → 1 when lamps and windows are lit
     hazeScale: g(1),                              // interiors and tunnels dim the haze
+    rain: g(0),                                   // 0..1 how hard it is raining now
+    wet: g(0),                                    // 0..1 how wet the streets are (lags the rain)
   };
 
   const sunFlat = vec2(Math.sin(SUN_AZIMUTH), Math.cos(SUN_AZIMUTH));

@@ -1,10 +1,12 @@
-// Renderer and post effects: ambient occlusion (GTAO, by preset), bloom on real light, tone mapping.
+// Renderer and post effects: ambient occlusion (GTAO) and screen-space reflections (by preset), bloom on
+// real light, tone mapping.
 // Fog is applied in the materials themselves.
 import * as THREE from 'three/webgpu';
 import {
   pass, uniform, vec4, float, luminance, smoothstep, mix, min, max, mrt, output, normalView, packNormalToRGB,
-  unpackRGBToNormal, sample, vec3,
+  unpackRGBToNormal, sample, vec3, vec2,
 } from 'three/tsl';
+import { ssr } from 'three/addons/tsl/display/SSRNode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 
@@ -33,25 +35,46 @@ export function pixelRatioFor(width, height, quality, scale = 1) {
 export function createPipeline({ renderer, scene, camera, quality }) {
   const pipeline = new THREE.RenderPipeline(renderer);
   const scenePass = pass(scene, camera, { samples: quality.msaa > 1 ? quality.msaa : 0 });
-  let aoNode = null;
-  if (quality.ao > 0) {
-    scenePass.setMRT(mrt({ output, normal: packNormalToRGB(normalView) }));
+  const useAO = quality.ao > 0, useSSR = (quality.ssr ?? 0) > 0;
+  if (useAO || useSSR) {
+    // normals for the occlusion and the reflections; `ssr` is (strength, roughness), written only by
+    // the surfaces that can mirror (wet ground, the river) through their own material.mrtNode
+    const outputs = { output, normal: packNormalToRGB(normalView) };
+    if (useSSR) outputs.ssr = vec2(0, 1);
+    scenePass.setMRT(mrt(outputs));
   }
   const color = scenePass.getTextureNode('output');
-  const glow = bloom(color, REST.strength, REST.radius, REST.threshold);   // threshold is linear HDR
   const cap = uniform(NO_CAP);
-  glow.highPassFn = ({ input, threshold, smoothWidth }) => {
+  const highPass = ({ input, threshold, smoothWidth }) => {
     const v = luminance(input.rgb);
     const keep = min(float(1), cap.div(max(v, 1e-4)));
     return mix(vec4(0), vec4(input.rgb.mul(keep), input.a), smoothstep(threshold, threshold.add(smoothWidth), v));
   };
-  const plain = color.add(glow);
+  const depthTex = scenePass.getTextureNode('depth');
+  const normalTex = useAO || useSSR ? scenePass.getTextureNode('normal') : null;
+  const sceneNormal = normalTex ? sample((uv) => unpackRGBToNormal(normalTex.sample(uv))) : null;
+
+  // Reflections in the wet street and the river: what is on screen, mirrored, blurred by roughness.
+  let reflected = vec4(0);
+  let ssrNode = null;
+  const ssrStrength = uniform(0);
+  if (useSSR) {
+    const mr = scenePass.getTextureNode('ssr');
+    ssrNode = ssr(color, depthTex, sceneNormal, { metalnessNode: mr.r, roughnessNode: mr.g, camera, binaryRefine: true });
+    ssrNode.resolutionScale = quality.ssr;
+    ssrNode.quality.value = 0.7;
+    ssrNode.maxDistance.value = 45;
+    ssrNode.thickness.value = 0.6;
+    ssrNode.maxLuminance.value = 40;
+    reflected = vec4(ssrNode.getTextureNode().rgb.mul(ssrStrength), 0);
+  }
+  const lit = color.add(reflected);
+  const glowPlain = bloom(lit, REST.strength, REST.radius, REST.threshold);   // threshold is linear HDR
+  glowPlain.highPassFn = highPass;
+  const plain = lit.add(glowPlain);
   let withAO = plain;
-  const aoStrength = uniform(1);
-  if (quality.ao > 0) {
-    const normalTex = scenePass.getTextureNode('normal');
-    const depthTex = scenePass.getTextureNode('depth');
-    const sceneNormal = sample((uv) => unpackRGBToNormal(normalTex.sample(uv)));
+  let aoNode = null;
+  if (useAO) {
     aoNode = ao(depthTex, sceneNormal, camera);
     aoNode.resolutionScale = quality.ao;
     aoNode.radius.value = 1.6;          // metres: kerbs, wall feet, window reveals, under cars
@@ -61,16 +84,18 @@ export function createPipeline({ renderer, scene, camera, quality }) {
     aoNode.samples.value = quality.ao >= 1 ? 16 : 12;
     // Occlusion darkens the light that falls on things, not the lamps and windows that glow by themselves,
     // so it is laid over the scene before the bloom is added and kept a little short of black.
-    const occl = mix(float(1), aoNode.getTextureNode().r, aoStrength.mul(0.85));
-    withAO = color.mul(vec4(vec3(occl), 1)).add(glow);
+    const occl = mix(float(1), aoNode.getTextureNode().r, 0.85);
+    withAO = color.mul(vec4(vec3(occl), 1)).add(reflected).add(glowPlain);
   }
   pipeline.outputNode = withAO;
-  let aoOn = quality.ao > 0;
+  let aoOn = useAO;
   return {
     pipeline,
     scenePass,
-    bloom: glow,
     get aoOn() { return aoOn; },
+    get ssrOn() { return !!ssrNode; },
+    /** Reflections cost nothing to skip when the streets are dry. */
+    setWet(w) { ssrStrength.value = w; },
     /** Auto quality can drop the occlusion at runtime. */
     setAO(on) {
       if (!aoNode || on === aoOn) return;
@@ -78,7 +103,6 @@ export function createPipeline({ renderer, scene, camera, quality }) {
       pipeline.outputNode = on ? withAO : plain;
       pipeline.needsUpdate = true;
     },
-    setGlare() {},
     render: () => pipeline.render(),
   };
 }

@@ -61,6 +61,18 @@ export function createAudio() {
     n.passF = ctx.createBiquadFilter(); n.passF.type = 'bandpass'; n.passF.frequency.value = 700; n.passF.Q.value = 0.9;
     loop(pink).connect(n.passF).connect(n.pass).connect(master);
     n.nextHorn = 6 + Math.random() * 10;
+
+    // rain: a bright hiss of drops and a soft low wash; on the roof and glass when inside
+    n.rain = ctx.createGain(); n.rain.gain.value = 0;
+    n.rainF = ctx.createBiquadFilter(); n.rainF.type = 'highpass'; n.rainF.frequency.value = 1800;
+    loop(pink).connect(n.rainF).connect(n.rain).connect(master);
+    n.wash = ctx.createGain(); n.wash.gain.value = 0;
+    const washF = ctx.createBiquadFilter(); washF.type = 'bandpass'; washF.frequency.value = 520; washF.Q.value = 0.4;
+    loop(pink).connect(washF).connect(n.wash).connect(master);
+    // tyres hiss on a wet road
+    n.spray = ctx.createGain(); n.spray.gain.value = 0;
+    const sprayF = ctx.createBiquadFilter(); sprayF.type = 'bandpass'; sprayF.frequency.value = 3200; sprayF.Q.value = 0.7;
+    loop(pink).connect(sprayF).connect(n.spray).connect(master);
   }
 
   function horn() {
@@ -100,7 +112,7 @@ export function createAudio() {
       return ctx.state === 'running' ? 'on' : 'waiting';
     },
     /** speed m/s; inside: driver's seat; passing: nearest car distance and closing speed. */
-    update(dt, { speed, inside, passing, throttle }) {
+    update(dt, { speed, inside, passing, throttle, rain = 0, wet = 0 }) {
       if (!ctx || ctx.state !== 'running') return;
       const t = ctx.currentTime;
       const kmh = speed * 3.6;
@@ -122,6 +134,10 @@ export function createAudio() {
       const close = passing ? Math.max(0, 1 - passing.distance / 22) : 0;
       n.pass.gain.setTargetAtTime(close * close * 0.35, t, 0.08);
       n.passF.frequency.setTargetAtTime(500 + close * 900, t, 0.08);
+      n.rain.gain.setTargetAtTime(rain * (inside ? 0.16 : 0.1), t, 0.5);
+      n.rainF.frequency.setTargetAtTime(inside ? 900 : 1800, t, 0.3);
+      n.wash.gain.setTargetAtTime(rain * 0.07, t, 0.5);
+      n.spray.gain.setTargetAtTime(wet * Math.min(1, speed / 20) * (inside ? 0.05 : 0.09) + wet * close * 0.12, t, 0.15);
       n.nextHorn -= dt;
       if (n.nextHorn <= 0) { horn(); n.nextHorn = 9 + Math.random() * 22; }
     },
