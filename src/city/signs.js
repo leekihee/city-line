@@ -19,6 +19,8 @@ const SCHEMES = [
 ];
 
 export const ATLAS = { size: 2048, hCols: 4, hRows: 12, vCols: 16 };
+const NUM_H = 128;          // a strip of apartment block numbers along the very bottom
+const NUM_W = 128;
 const FONT = '"Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif';
 
 export function createSignAtlas() {
@@ -54,7 +56,7 @@ export function createSignAtlas() {
     x.fillText(`02-${1000 + ((i * 7919) % 8999)}-${1000 + ((i * 104729) % 8999)}`, x0 + cw - 90, y0 + 20);
     x.globalAlpha = 1;
   }
-  const vy0 = hRows * ch, vw = size / vCols, vh = size - vy0;
+  const vy0 = hRows * ch, vw = size / vCols, vh = size - vy0 - NUM_H;
   for (let i = 0; i < vCols; i++) {
     const [bg, fg, ac] = SCHEMES[(i * 5 + 3) % SCHEMES.length];
     const word = VERTICAL[i % VERTICAL.length];
@@ -71,6 +73,19 @@ export function createSignAtlas() {
     const step = Math.min(110, (vh - 60) / chars.length);
     x.font = `800 ${Math.floor(step * 0.8)}px ${FONT}`;
     chars.forEach((chr, k) => x.fillText(chr, x0 + vw / 2, vy0 + 30 + step * (k + 0.5) + (vh - 60 - step * chars.length) / 2));
+  }
+  // apartment block numbers: dark lettering on a wall-coloured ground (16 of them, 101 to 116 repeating)
+  for (let i = 0; i < 16; i++) {
+    const x0 = i * NUM_W, y0 = size - NUM_H;
+    x.fillStyle = '#e6e2d8';
+    x.fillRect(x0, y0, NUM_W, NUM_H);
+    x.fillStyle = '#3c4552';
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    x.font = `800 52px ${FONT}`;
+    x.fillText(`${101 + i}`, x0 + NUM_W / 2 - 14, y0 + NUM_H / 2 + 4);
+    x.font = `700 30px ${FONT}`;
+    x.fillText('동', x0 + NUM_W / 2 + 42, y0 + NUM_H / 2 + 10);
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -90,5 +105,12 @@ export function signUV(i, vertical = false) {
   }
   const k = i % vCols;
   const vy0 = hRows * 128;
-  return [k / vCols + 2 / size, 0, (k + 1) / vCols - 2 / size, 1 - vy0 / size];
+  return [k / vCols + 2 / size, NUM_H / size + 2 / size, (k + 1) / vCols - 2 / size, 1 - vy0 / size];
+}
+
+/** UV rectangle of an apartment block number (101…116). */
+export function numberUV(num) {
+  const { size } = ATLAS;
+  const k = (num - 101) % 16;
+  return [(k * NUM_W + 2) / size, 2 / size, ((k + 1) * NUM_W - 2) / size, (NUM_H - 2) / size];
 }

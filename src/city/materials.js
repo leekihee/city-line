@@ -239,7 +239,13 @@ export function createCityMaterials({ atmosphere, textures }) {
     const avenuePool = select(onAvenueLine, pool(float(ROAD_HALF - 1.3)), float(0));
     // cross streets carry their own lamps every 30 m on one side
     const crossPool = select(isCross.or(isK(8)), exp(vec2(fract(along.div(30)).sub(0.5).mul(30), ru.sub(CROSS_HALF - 1)).length().pow(2).mul(-1 / 90)), float(0));
-    m.emissiveNode = colour.mul(lampWarm).mul(avenuePool.add(crossPool)).mul(u.lamps).mul(1.6);
+    // park paths and courtyards: low lamps on a loose 26 m grid, each pool a little different
+    const cellP = p.xz.div(26);
+    const jitter = vec2(hash21(floor(cellP)), hash21(floor(cellP).add(7.3))).sub(0.5).mul(0.5);
+    const dP = fract(cellP).sub(0.5).sub(jitter).mul(26);
+    const lotPool = select(isK(4).or(isK(5)).or(isK(6)), exp(dot(dP, dP).mul(-1 / 12)).mul(hash21(floor(cellP).add(3.1)).mul(0.6).add(0.5)), float(0));
+    m.emissiveNode = colour.mul(lampWarm).mul(avenuePool.add(crossPool).add(lotPool.mul(0.8))).mul(u.lamps).mul(1.6)
+      .add(colour.mul(vec3(0.05, 0.06, 0.09)).mul(u.lamps));
     return m;
   }
 

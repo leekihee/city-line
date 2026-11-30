@@ -28,14 +28,30 @@ npm run build    # rebuilds dist/index.html
 | D | Director mode: cuts between cameras by itself, no interface |
 | W / S | Faster / slower |
 | Drag | Look around |
+| Q | Graphics preset |
 | H | Photo mode · M sound · ? help |
 
-URL options: `director=1`, `hud=0`, `cam=drone`, `time=0..1` (0 golden hour, 1 night), `dayspeed=2`.
+## Graphics
+
+Press **Q** or use the gear button to pick a preset; the choice is remembered in this browser.
+
+| Preset | Resolution cap | AA | Ambient occlusion | Shadow map | View distance | Measured on M4, 2560×1440 |
+|---|---|---|---|---|---|---|
+| Low | 1080p | off | off | 1024 | 1.3 km | ~225 fps |
+| Medium | 1440p | MSAA 4× | off | 2048 | 1.7 km | ~135 fps |
+| High | 1440p | MSAA 4× | GTAO ½ res | 4096 | 2.2 km | ~90 fps |
+| Ultra | 1440p | MSAA 4× | GTAO 70 % res | 4096 | 2.6 km, more traffic | ~74 fps |
+| Auto (default) | starts at High, lowers resolution then AO if it can't hold 60 fps |
+
+Single settings can be overridden in the URL for tuning, e.g. `?q=ultra&ao=1&shadowSize=2048`.
+
+URL options: `q=low|medium|high|ultra|auto`, `director=1`, `hud=0`, `cam=drone`, `time=0..1` (0 golden hour, 1 night), `dayspeed=2`.
 
 ## Tools
 
 `node tools/shot.mjs <url> <dir> shot:time:s ...` takes screenshots of composed shots,
-`node tools/sheet.mjs <dir>` tiles them, `node tools/perf.mjs 2560 1440 12` measures frame rate.
+`node tools/sheet.mjs <dir>` tiles them, `Q=q=ultra node tools/perf.mjs 2560 1440 12` measures frame rate and
+`sh tools/perf-all.sh` measures every preset.
 
 ## Credits
 

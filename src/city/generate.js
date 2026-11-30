@@ -6,7 +6,7 @@ import { Rng, hash32, hashFloat } from '../core/rng.js';
 import { lin } from '../core/math.js';
 import { GeoBuilder } from './builder.js';
 import { STYLE, GROUND, GLOW } from './materials.js';
-import { signUV, ATLAS } from './signs.js';
+import { signUV, ATLAS, numberUV } from './signs.js';
 import {
   CHUNK_LEN, ROAD_HALF, KERB_H, WALK_OUT, LOT_START, CITY_HALF_W, FAR_HALF_W, LAMP_SPACING, LAMP_U,
   TREE_SPACING, TREE_U, CROSS_HALF, RIVER_WATER_Y,
@@ -325,7 +325,18 @@ export function createGenerator(world, opts = {}) {
         });
         B.box([c[0], y0, c[2]], t, hw, hd, h - y0, fc);
       };
-      if (bld.podium) {
+      const r = new Rng(Math.floor(bld.seed * 1e9));
+      const tall = !bld.far && (bld.style === STYLE.GLASS || bld.style === STYLE.OFFICE) && bld.h > 80 && bld.hw > 13 && bld.hd > 12;
+      if (tall && r.chance(0.6)) {
+        // a tower that steps back as it rises
+        const y0 = bld.podium ? 13 : 0;
+        if (bld.podium) add([base[0] + bld.side * t[1] * 3, 0, base[2] - bld.side * t[0] * 3], bld.hw + 4, bld.hd + 3, 13, 0, STYLE.SHOP, 4.4, lin(0x8d8984));
+        const snap = (v) => Math.round(v / bld.floorH) * bld.floorH;
+        const t1 = snap(bld.h * r.range(0.5, 0.65)), t2 = snap(bld.h * r.range(0.78, 0.88));
+        add(base, bld.hw, bld.hd, t1, y0, bld.style, bld.floorH);
+        add(base, bld.hw - 2.6, bld.hd - 2.6, t2, t1, bld.style, bld.floorH);
+        add(base, bld.hw - 5.4, bld.hd - 5.4, bld.h, t2, bld.style, bld.floorH);
+      } else if (bld.podium) {
         // a glazed podium a little wider than the tower that rises from it
         {
           // wider along the avenue and deeper away from it, never out over the pavement
@@ -336,7 +347,7 @@ export function createGenerator(world, opts = {}) {
         add(base, bld.hw, bld.hd, bld.h, 0, bld.style, bld.floorH);
       }
       const top = bld.podium ? Math.max(bld.h, 40) : bld.h;
-      const r = new Rng(Math.floor(bld.seed * 1e9));
+      if (bld.style === STYLE.APARTMENT && !bld.far && bld.h > 30) apartmentTop(B, SG, bld, base, t, top, r, add, col);
       if (bld.roofBits && !bld.far) {
         // plant rooms and water tanks on the roof
         const n = 1 + r.int(0, 2);
@@ -360,6 +371,36 @@ export function createGenerator(world, opts = {}) {
         PR.box([base[0], top - 1.2, base[2]], t, bld.hw + 0.05, bld.hd + 0.05, 0.6, fc, { skip: ['top'] });
       }
       if (bld.signs) shopSigns(SG, PR, bld, base, t, r);
+    }
+
+    function apartmentTop(B, SG, bld, base, t, top, r, add, col) {
+      // a parapet round the roof and two lift towers with a little gable over each
+      const fc = (face, i, uv, w) => ({ aFacade: [uv[0], uv[1] + top, w, face === 'top' ? -1 : STYLE.PLAIN], aBld: [bld.seed, 99, 99, 0], aColor: col });
+      B.box([base[0], top, base[2]], t, bld.hw, bld.hd, 1.2, fc, { skip: ['top'] });
+      for (const a of [-0.3, 0.3]) {
+        const c = [base[0] + t[0] * a * bld.hw * 2, top, base[2] + t[1] * a * bld.hw * 2];
+        const fl = (face, i, uv, w) => ({ aFacade: [uv[0], uv[1] + top, w, face === 'top' ? -1 : STYLE.PLAIN], aBld: [bld.seed, 99, 99, 0], aColor: col });
+        B.box(c, t, 3.2, bld.hd * 0.55, 4.2, fl);
+        const accent = lin(r.pick([0x5a7fa8, 0x9a5a4a, 0x4f7a6a, 0x8a8a8a]));
+        const fa = (face, i, uv, w) => ({ aFacade: [uv[0], uv[1] + top + 4.2, w, -1], aBld: [bld.seed, 99, 99, 0], aColor: accent });
+        B.box([c[0], top + 4.2, c[2]], t, 3.5, bld.hd * 0.6, 0.6, fa);
+      }
+      // the block number on both end walls, as every Korean apartment block wears it
+      const num = 101 + Math.floor(bld.seed * 30);
+      const uvr = numberUV(num);
+      for (const dir of [1, -1]) {
+        const n = [t[0] * dir, 0, t[1] * dir];
+        const off = bld.hw + 0.06;
+        const across = [t[1], 0, -t[0]];
+        const y0 = top - 6.5, y1 = top - 2.3;
+        const half = 3.6;
+        // reads left to right from outside: viewer's right is across * dir
+        const L = -half * dir, R = half * dir;
+        const P2 = (a, y) => [base[0] + n[0] * off + across[0] * a, y, base[2] + n[2] * off + across[2] * a];
+        SG.orientedQuad([P2(L, y0), P2(R, y0), P2(R, y1), P2(L, y1)], n, (i) => ({
+          uv: [[uvr[0], uvr[1]], [uvr[2], uvr[1]], [uvr[2], uvr[3]], [uvr[0], uvr[3]]][i], aSign: [0, 0.35, 1, 0],
+        }));
+      }
     }
 
     function shopSigns(SG, PR, bld, base, t, r) {
