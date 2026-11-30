@@ -1,6 +1,7 @@
 // The endless drive: wires the city, the renderer, the cars, the cameras and the sound together.
 import * as THREE from 'three/webgpu';
 import { createRenderer, createPipeline, pixelRatioFor } from './render/pipeline.js';
+import { chooseQuality, switchQuality, ORDER, PRESETS } from './render/quality.js';
 import { createNoiseTextures } from './render/noise-textures.js';
 import { createAtmosphere } from './render/atmosphere.js';
 import { createLighting } from './render/lighting.js';
@@ -22,6 +23,7 @@ const HUD = params.get('hud') !== '0';
 const MAX_SPEED = 33;          // ~120 km/h
 const CRUISE = 15;             // ~54 km/h
 const log = (...a) => console.log('[city]', ...a);
+const quality = chooseQuality(params);
 
 const loaderEl = document.getElementById('loader');
 const setStage = (text, frac) => {
@@ -41,8 +43,9 @@ async function boot() {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.3, 9000);
   camera.layers.enable(LAYER.NO_REFLECT);
+  let resScale = 1;
   const resize = () => {
-    renderer.setPixelRatio(pixelRatioFor(innerWidth, innerHeight));
+    renderer.setPixelRatio(pixelRatioFor(innerWidth, innerHeight, quality, resScale));
     renderer.setSize(innerWidth, innerHeight);
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
@@ -53,8 +56,8 @@ async function boot() {
   setStage('Painting the sky', 0.12);
   const textures = createNoiseTextures();
   const atmosphere = createAtmosphere({ renderer, scene, textures });
-  const lighting = createLighting({ scene, camera, renderer, atmosphere });
-  const post = createPipeline({ renderer, scene, camera });
+  const lighting = createLighting({ scene, camera, renderer, atmosphere, shadowSize: quality.shadowSize });
+  const post = createPipeline({ renderer, scene, camera, quality });
   addEventListener('resize', () => { resize(); lighting.cameraChanged(); });
 
   const tod = createTimeOfDay({ start: params.has('time') ? Number(params.get('time')) : 0.08, speed: params.has('dayspeed') ? Number(params.get('dayspeed')) : 1 });
@@ -73,8 +76,8 @@ async function boot() {
   const world = createWorld();
   const { road, layout } = world;
   const origin = createOrigin();
-  const city = createCity({ scene, origin, world, atmosphere, textures });
-  const traffic = createTraffic({ scene, world, origin, atmosphere });
+  const city = createCity({ scene, origin, world, atmosphere, textures, quality });
+  const traffic = createTraffic({ scene, world, origin, atmosphere, density: quality.traffic });
   const director = createDirector({ camera, world });
   const audio = createAudio();
 
@@ -98,6 +101,7 @@ async function boot() {
     traffic.update(dt, state.s, state.speed, state.time);
     const h = traffic.heroState;
     const camTrue = director.frame(h, dt, origin.z);
+    traffic.setCabin(director.id === 'cockpit');
     if (Math.abs(camera.fov - state.lastFov) > 0.05) { lighting.cameraChanged(); state.lastFov = camera.fov; }
 
     city.setFocus(z);
@@ -128,7 +132,7 @@ async function boot() {
   }
 
   // ---- load the world around the start
-  async function waitForCity(z, behind = 300, ahead = 1400) {
+  async function waitForCity(z, behind = 300, ahead = Math.min(1400, quality.ahead - 120)) {
     city.setFocus(z);
     let total = 0;
     while (!city.isReady(z, behind, ahead)) {
@@ -160,6 +164,7 @@ async function boot() {
       const next = layout.nextStreet(z);
       return { t: tod.t, speed: state.speed, district: layout.districtAt(z).name, nextStreet: next === null ? null : next - z };
     },
+    quality: { current: () => quality, order: ORDER, presets: PRESETS, pick: (id) => switchQuality(id) },
     sound: { state: () => audio.state(), toggle: () => { const was = audio.state(); audio.start(); if (was !== 'waiting') audio.toggleMute(); } },
   });
   director.on('cut', (id) => { hud.shot(id); state.envDirty = state.envDirty; });
@@ -175,7 +180,8 @@ async function boot() {
     onPhoto: () => hud.togglePhoto(),
     onLeavePhoto: () => hud.setPhoto(false),
     isPhoto: () => hud.photo,
-    onHelp: () => hud.flash('1–7 cameras · C driver · D director · W/S speed · H photo · M sound · drag to look', 6000),
+    onHelp: () => hud.flash('1–7 cameras · C driver · D director · W/S speed · Q graphics · H photo · M sound · drag to look', 6000),
+    onQuality: () => switchQuality(ORDER[(ORDER.indexOf(quality.id) + 1) % ORDER.length]),
   });
 
   // ---- main loop
@@ -191,6 +197,21 @@ async function boot() {
     hud.update(now);
     recent.push(interval);
     if (recent.length > 120) recent.shift();
+    autoTune(now);
+  }
+
+  // Auto quality: after things settle, if the median frame takes longer than ~18 ms, step the resolution
+  // down (to 70 % at most), then give up the ambient occlusion.
+  let tuneAt = performance.now() + 5000;
+  function autoTune(now) {
+    if (!quality.auto || now < tuneAt || recent.length < 90) return;
+    tuneAt = now + 3000;
+    const sorted = [...recent].sort((a, b) => a - b);
+    const median = sorted[Math.floor(sorted.length / 2)];
+    if (median <= 18) return;
+    if (resScale > 0.75) { resScale = Math.max(0.7, resScale - 0.1); resize(); log(`auto: resolution ${Math.round(resScale * 100)}%`); }
+    else if (post.aoOn) { post.setAO(false); log('auto: ambient occlusion off'); }
+    recent.length = 0;
   }
 
   Object.assign(window.__city, {
@@ -213,6 +234,7 @@ async function boot() {
     },
     resume() { state.timeScale = 1; },
     setDirector(on) { if (director.director !== on) controls && director.setDirector(heroNow(), on); },
+    quality: () => ({ id: quality.id, ao: post.aoOn, resScale, pixelRatio: renderer.getPixelRatio() }),
     info: () => ({ s: state.s, z: road.zOfS(state.s), speed: state.speed, tod: tod.t, shot: director.id, district: layout.districtAt(road.zOfS(state.s)).kind }),
     stats: () => ({
       fps: Math.round(1000 / (recent.reduce((a, b) => a + b, 0) / Math.max(1, recent.length))),

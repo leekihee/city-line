@@ -40,15 +40,19 @@ export function createDirector({ camera, world }) {
     switch (id) {
       case 'chase': state.p = { back: r(8.5, 12), up: r(2.1, 3.4), side: side * r(0.6, 2.6), fov: r(42, 50) }; break;
       case 'drone': state.p = { back: r(26, 60), up: r(34, 80), side: side * r(1, 7), aheadLook: r(60, 140), fov: r(40, 50), drift: r(-0.6, 0.6) }; break;
-      case 'side': state.p = { across: side * r(4.2, 6.5), up: r(0.7, 1.5), lead: r(-1.5, 1.5), fov: r(32, 42) }; break;
+      case 'side': state.p = { across: r(3.0, 3.8), up: r(0.75, 1.6), lead: r(-1.5, 1.5), fov: r(34, 44) }; break;
       case 'front': state.p = { ahead: r(9, 13), up: r(1.1, 2.0), side: side * r(0.5, 1.8), fov: r(34, 44) }; break;
       case 'cockpit': state.p = { fov: 62 }; break;
       case 'street': {
         // a spot on the kerb ahead; the car runs past it
         // between two street trees (every 9 m) and clear of the lamp posts, a step back from the kerb
         const s = h.s + h.speed * r(3.5, 5.5) + 12;
-        const z = Math.floor(road.zOfS(s) / 9) * 9 + 4.5;
-        const u = side * (ROAD_HALF + r(3.2, 5.2));
+        // between the kerb and the line of trees, clear of the lamp posts
+        let z = Math.floor(road.zOfS(s) / 9) * 9 + 4.5;
+        const lampOffset = side > 0 ? 0 : 16;
+        const nearLamp = (zz) => Math.abs(((zz - lampOffset) % 32 + 32) % 32 - 16) > 13;
+        if (nearLamp(z)) z += 9;
+        const u = side * (ROAD_HALF + r(1.05, 1.35));
         const p = road.point(z, u, r(0.9, 1.9));
         state.fixed = new THREE.Vector3(p.x, p.y, p.z);
         state.p = { fov: r(34, 44), s };
@@ -97,8 +101,8 @@ export function createDirector({ camera, world }) {
         break;
       }
       case 'cockpit': {
-        fromHero(h, -0.15, 0.38, 1.22, pos);
-        fromHero(h, 30, 0.2, 1.0, look);
+        fromHero(h, -0.2, 0.38, 1.2, pos);
+        fromHero(h, 30, 0.2, 0.4, look);
         break;
       }
       case 'street':

@@ -5,6 +5,7 @@ import { SHOT_NAMES } from '../camera/director.js';
 const ICON = {
   photo: '<svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><circle cx="12" cy="13.5" r="3.6"/><path d="M8.5 7l1.6-2.5h3.8L15.5 7"/></svg>',
   on: '<svg viewBox="0 0 24 24"><path d="M4 9.5h4l5-4v13l-5-4H4z"/><path d="M16.5 9a4 4 0 010 6M18.8 6.5a7.5 7.5 0 010 11"/></svg>',
+  gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.8 1.8M16.7 16.7l1.8 1.8M5.5 18.5l1.8-1.8M16.7 7.3l1.8-1.8"/><circle cx="12" cy="12" r="6.6"/></svg>',
   off: '<svg viewBox="0 0 24 24"><path d="M4 9.5h4l5-4v13l-5-4H4z"/><path d="M17 9.5l4 5M21 9.5l-4 5"/></svg>',
 };
 
@@ -21,20 +22,32 @@ function sky(t) {
   return 'Blue hour · night';
 }
 
-export function createHud({ enabled, read, onPhoto, sound }) {
+export function createHud({ enabled, read, onPhoto, sound, quality }) {
   const root = document.createElement('div');
   root.id = 'hud';
   root.innerHTML = `
     <section class="tl"><div class="time">--:--</div><div class="rule"></div><div class="sky"></div></section>
     <section class="tr"><div class="caps">Now passing</div><div class="name"></div><div class="next"></div></section>
     <section class="br"><div class="kmh">0</div><div class="unit">km/h</div><div class="gauge"><i></i></div></section>
-    <nav class="bl"><button class="photo" data-tip="Photo mode (H)">${ICON.photo}</button><button class="sound" data-tip="Sound (M)">${ICON.off}</button></nav>
+    <nav class="bl"><button class="photo" data-tip="Photo mode (H)">${ICON.photo}</button><button class="sound" data-tip="Sound (M)">${ICON.off}</button><button class="gear" data-tip="Graphics (Q)">${ICON.gear}</button>
+      <div class="menu" role="menu"><div class="caps">Graphics</div></div></nav>
     <div class="label"></div>`;
   document.body.appendChild(root);
   const $ = (s) => root.querySelector(s);
   const el = { time: $('.time'), sky: $('.sky'), name: $('.name'), next: $('.next'), kmh: $('.kmh'), gauge: $('.gauge i'), label: $('.label'), sound: $('.sound') };
   $('.photo').addEventListener('click', (e) => { e.stopPropagation(); onPhoto(); });
   el.sound.addEventListener('click', (e) => { e.stopPropagation(); sound.toggle(); });
+  const menu = $('.menu');
+  const cur = quality.current();
+  for (const id of quality.order) {
+    const b = document.createElement('button');
+    b.className = 'opt' + (id === cur.id ? ' on' : '');
+    b.textContent = id === 'auto' ? 'Auto (60 fps)' : quality.presets[id].label;
+    b.addEventListener('click', (e) => { e.stopPropagation(); if (id !== cur.id) quality.pick(id); });
+    menu.appendChild(b);
+  }
+  $('.gear').addEventListener('click', (e) => { e.stopPropagation(); menu.classList.toggle('open'); });
+  addEventListener('pointerdown', (e) => { if (!menu.contains(e.target) && !e.target.closest?.('.gear')) menu.classList.remove('open'); });
 
   let photo = false, visible = false, labelUntil = 0, lastSound = '';
   return {

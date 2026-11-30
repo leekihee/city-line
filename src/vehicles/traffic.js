@@ -2,7 +2,7 @@
 // front, and is recycled from one end of the stretch around the hero to the other, so the road never
 // empties. The hero's own lane is kept clear ahead.
 import * as THREE from 'three/webgpu';
-import { buildVehicle, vehicleMaterial, BODY } from './carmodel.js';
+import { buildVehicle, buildInterior, wheelGeometry, vehicleMaterial, BODY } from './carmodel.js';
 import { laneU, LANES } from '../world/config.js';
 import { Rng } from '../core/rng.js';
 import { lin, clamp } from '../core/math.js';
@@ -27,7 +27,7 @@ function pick(rng, list) {
   return list[0][0];
 }
 
-export function createTraffic({ scene, world, origin, atmosphere }) {
+export function createTraffic({ scene, world, origin, atmosphere, density = 1 }) {
   const { road } = world;
   const rng = new Rng(9137);
 
@@ -37,27 +37,20 @@ export function createTraffic({ scene, world, origin, atmosphere }) {
   const heroMat = vehicleMaterial({ atmosphere, instanced: false, brake, paintNode: heroPaint });
   const hero = new THREE.Group();
   hero.name = 'hero';
-  const heroBody = new THREE.Mesh(buildVehicle('sedan', { interior: true }), heroMat);
+  const heroBody = new THREE.Mesh(buildVehicle('sedan', { hero: true, wheels: false }), heroMat);
   heroBody.castShadow = true;
   heroBody.receiveShadow = true;
   hero.add(heroBody);
-  const wheelGeo = new THREE.BufferGeometry();
-  {
-    const tyre = new THREE.CylinderGeometry(0.34, 0.34, 0.24, 24).rotateZ(Math.PI / 2);
-    wheelGeo.copy(tyre);
-  }
-  const tyreMat = new THREE.MeshStandardNodeMaterial({ color: 0x141414, roughness: 0.85 });
-  const rimMat = new THREE.MeshStandardNodeMaterial({ color: 0xb7bbbf, roughness: 0.25, metalness: 1 });
-  const rimGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.26, 10).rotateZ(Math.PI / 2);
+  const cabin = new THREE.Mesh(buildInterior('sedan'), heroMat);
+  cabin.visible = false;
+  hero.add(cabin);
+  const wheelGeo = wheelGeometry(BODY.sedan.wheelR, 0.235, true);
   const wheels = [];
   const B = BODY.sedan;
   for (const z of B.wheelbase) for (const x of [-B.track, B.track]) {
-    const w = new THREE.Group();
+    const w = new THREE.Mesh(wheelGeo, heroMat);
     w.position.set(x, B.wheelR, z);
-    const t = new THREE.Mesh(wheelGeo, tyreMat);
-    const r = new THREE.Mesh(rimGeo, rimMat);
-    t.castShadow = true;
-    w.add(t, r);
+    w.castShadow = true;
     hero.add(w);
     wheels.push(w);
   }
@@ -108,7 +101,7 @@ export function createTraffic({ scene, world, origin, atmosphere }) {
       let s = sHero - BEHIND + rng.range(0, 30);
       while (s < sHero + AHEAD) {
         cars.push(makeCar(dir, lane, s, heroSpeed));
-        s += rng.range(dir > 0 ? 30 : 26, dir > 0 ? 90 : 75);
+        s += rng.range(dir > 0 ? 30 : 26, dir > 0 ? 90 : 75) / density;
       }
     }
   }
@@ -134,6 +127,7 @@ export function createTraffic({ scene, world, origin, atmosphere }) {
     heroState,
     beam,
     reset,
+    setCabin(on) { cabin.visible = on; },
     setPaint(hex) { heroPaint.value.setRGB(...lin(hex)); },
     /** Cars near a true-world point (for the passing-whoosh sound). */
     nearest(x, z) {
@@ -168,6 +162,13 @@ export function createTraffic({ scene, world, origin, atmosphere }) {
         for (let i = 0; i < list.length; i++) {
           const c = list[i], ahead = list[i + 1];
           let target = c.dir > 0 ? Math.min(c.want, heroSpeed * 1.25 + 2) : c.want;
+          // keep the lane beside the hero (where the tracking camera rides) clear around the hero
+          if (c.dir > 0 && c.lane === 0) {
+            const rel = c.s - sHero;
+            if (rel < -9 && rel > -40) target = Math.min(target, heroSpeed * 0.97);
+            if (rel > 9 && rel < 40) target = Math.max(target, heroSpeed * 1.03);
+            if (Math.abs(rel) <= 9) c.s = sHero + (rel < 0 ? -9.5 : 9.5);
+          }
           if (ahead) {
             const gap = (ahead.s - c.s) * c.dir - (LENGTH[ahead.kind] + LENGTH[c.kind]) / 2;
             if (gap < 22) target = Math.min(target, ahead.v * clamp(gap / 22, 0, 1));

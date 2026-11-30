@@ -47,6 +47,14 @@
     #hud button:hover { background: rgba(10,10,14,0.62); border-color: var(--accent); }
     #hud button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
     #hud svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+    #hud .menu { position: absolute; left: 0; bottom: 56px; display: none; flex-direction: column; gap: 2px; min-width: 170px; padding: 10px;
+                 background: rgba(10,10,14,0.82); border: 1px solid rgba(255,199,107,0.4); border-radius: 6px; pointer-events: auto; }
+    #hud .menu.open { display: flex; }
+    #hud .menu .caps { margin: 0 4px 6px; }
+    #hud .menu .opt { width: auto; height: 32px; padding: 0 10px; display: block; text-align: left; font: 400 14px var(--sans); background: transparent; border: 0; }
+    #hud .menu .opt:hover { background: rgba(255,255,255,0.08); }
+    #hud .menu .opt.on { color: var(--accent); }
+    #hud .menu .opt.on::before { content: "● "; font-size: 9px; vertical-align: 2px; }
     #hud .label { position: absolute; left: 50%; bottom: var(--edge); transform: translateX(-50%); font: 300 16px/1.5 var(--sans); letter-spacing: 0.08em;
                   opacity: 0; transition: opacity 0.5s ease; white-space: nowrap; max-width: calc(100vw - 420px); overflow: hidden; text-overflow: ellipsis; }
     #hud .label.on { opacity: 0.95; }

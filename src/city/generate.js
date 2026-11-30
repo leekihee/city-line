@@ -29,7 +29,10 @@ const pickWeighted = (rng, list) => {
   return list[0][0];
 };
 
-export function createGenerator(world) {
+export function createGenerator(world, opts = {}) {
+  const CITY_HALF = opts.cityHalf ?? CITY_HALF_W;
+  const TREE_SHARE = opts.trees ?? 1;
+  const FAR_COUNT = opts.farBand ?? 7;
   const { layout, road } = world;
   const blockCache = new Map();
 
@@ -63,7 +66,7 @@ export function createGenerator(world) {
 
     let uStart = LOT_START + rng.range(0, 2.5);
     let row = 0;
-    while (uStart < CITY_HALF_W - 10) {
+    while (uStart < CITY_HALF - 10) {
       const s = rowSpec(d, row, uStart, rng);
       if (s.skip) { uStart += s.skip; row++; continue; }
       let z = zs + rng.range(0, s.lead ?? 1);
@@ -187,8 +190,8 @@ export function createGenerator(world) {
     for (const sz of streets) {
       if (sz < z0 || sz >= z1) continue;
       for (const side of [-1, 1]) {
-        for (let u = ROAD_HALF; u < CITY_HALF_W; u += 20) {
-          const ua = u, ub = Math.min(CITY_HALF_W, u + 20);
+        for (let u = ROAD_HALF; u < CITY_HALF; u += 20) {
+          const ua = u, ub = Math.min(CITY_HALF, u + 20);
           // carriageway (across a, along |u|)
           ground.orientedQuad([P(sz - CROSS_HALF, side * ua), P(sz + CROSS_HALF, side * ua), P(sz + CROSS_HALF, side * ub), P(sz - CROSS_HALF, side * ub)], [0, 1, 0], (i) => ({
             aRoad: [i === 0 || i === 3 ? -CROSS_HALF : CROSS_HALF, i < 2 ? ua : ub, GROUND.CROSS, 99],
@@ -209,6 +212,16 @@ export function createGenerator(world) {
         }
       }
       signals(props, sz);
+      // steel bollards along the kerb either side of each crossing
+      for (const side of [-1, 1]) for (const dir of [-1, 1]) {
+        for (let k = 0; k < 4; k++) {
+          const zb = sz + dir * (CROSS_HALF + 1.4 + k * 1.3);
+          const geo = new THREE.CylinderGeometry(0.075, 0.09, 0.85, 8);
+          props.geometry(geo, new THREE.Matrix4().makeTranslation(...P(zb, side * (ROAD_HALF + 0.45), KERB_H + 0.425)), { aColor: lin(0x55595c), aProp: [0, 0.35, 0.9, 0] });
+          const cap = new THREE.CylinderGeometry(0.08, 0.08, 0.08, 8);
+          props.geometry(cap, new THREE.Matrix4().makeTranslation(...P(zb, side * (ROAD_HALF + 0.45), KERB_H + 0.7)), { aColor: lin(0xd8c25a), aProp: [0, 0.5, 0, 0] });
+        }
+      }
     }
 
     // ---- lots, buildings, signs, park trees
@@ -224,7 +237,7 @@ export function createGenerator(world) {
             const kind = d.kind === 'park' ? GROUND.PARK : d.kind === 'apartments' ? GROUND.LAWN : GROUND.PLAZA;
             for (let z = lz0; z < lz1 - 0.5; z += 16) {
               const za = z, zb = Math.min(lz1, z + 16);
-              ground.orientedQuad([P(za, side * WALK_OUT, 0.03), P(za, side * CITY_HALF_W, 0.03), P(zb, side * CITY_HALF_W, 0.03), P(zb, side * WALK_OUT, 0.03)], [0, 1, 0], { aRoad: [0, 0, kind, 99] });
+              ground.orientedQuad([P(za, side * WALK_OUT, 0.03), P(za, side * CITY_HALF, 0.03), P(zb, side * CITY_HALF, 0.03), P(zb, side * WALK_OUT, 0.03)], [0, 1, 0], { aRoad: [0, 0, kind, 99] });
             }
           }
           for (const bld of blockBuildings(d, bi, side)) {
@@ -232,6 +245,18 @@ export function createGenerator(world) {
             building(buildings, props, signs, bld);
           }
           if (d.kind === 'park' || d.kind === 'apartments') parkTrees(props, leaves, d, b, side, z0, z1);
+          // a bus stop on longer blocks, benches and bins along the pavement
+          if (d.kind !== 'river' && b.z1 - b.z0 > 90) {
+            const zs = b.z0 + (b.z1 - b.z0) * (side > 0 ? 0.38 : 0.62);
+            if (zs >= z0 && zs < z1) busStop(props, signs, zs, side);
+          }
+          if (d.kind !== 'river') {
+            const r2 = new Rng(hash32(world.seed, Math.round(b.z0), side + 120));
+            for (let zb = b.z0 + 20; zb < b.z1 - 20; zb += r2.range(28, 55)) {
+              if (zb < z0 || zb >= z1 || Math.abs(zb - (b.z0 + (b.z1 - b.z0) * (side > 0 ? 0.38 : 0.62))) < 8) continue;
+              if (r2.chance(0.5)) bench(props, zb, side); else bin(props, zb, side);
+            }
+          }
         }
       });
     }
@@ -239,11 +264,11 @@ export function createGenerator(world) {
     // ---- the far skyline band
     for (const side of [-1, 1]) {
       const r = new Rng(hash32(world.seed, index, side + 40));
-      const count = 7;
+      const count = FAR_COUNT;
       for (let i = 0; i < count; i++) {
         const z = z0 + r.range(0, CHUNK_LEN);
         if (layout.riverNear(z, 40)) continue;
-        const u = side * r.range(CITY_HALF_W + 30, FAR_HALF_W);
+        const u = side * r.range(CITY_HALF + 30, FAR_HALF_W);
         const tall = r.chance(0.3);
         const bld = {
           zc: z, u, side, hw: r.range(14, 40), hd: r.range(12, 30), h: tall ? r.range(70, 190) : r.range(25, 70),
@@ -263,7 +288,7 @@ export function createGenerator(world) {
         const lampZ = side > 0 ? z / LAMP_SPACING : z / LAMP_SPACING - 0.5;
         if (Math.abs(lampZ - Math.round(lampZ)) * LAMP_SPACING < 2.5) continue;
         const h = hash32(Math.round(z), side, 5);
-        if ((h & 15) === 0) continue;
+        if ((h & 15) === 0 || (h >>> 8) / 16777216 > TREE_SHARE) continue;
         tree(props, leaves, P(z, side * TREE_U), new Rng(h), 'ginkgo');
       }
     }
@@ -439,7 +464,7 @@ export function createGenerator(world) {
       const trunkH = h * 0.38;
       const bark = lin(0x4b4038);
       const t = [1, 0];
-      PR.box(foot, t, 0.13, 0.13, trunkH + h * 0.35, () => ({ aColor: bark, aProp: [0, 0.9, 0, 0] }));
+      trunk(PR, foot, trunkH + h * 0.35, 0.15, bark, r);
       // a tree pit grate
       PR.box([foot[0], KERB_H - 0.01, foot[2]], t, 0.8, 0.8, 0.02, () => ({ aColor: lin(0x2e2e2c), aProp: [0, 0.6, 0.6, 0] }));
       const leaf = lin(pickWeighted(r, LEAF));
@@ -473,10 +498,64 @@ export function createGenerator(world) {
       }
     }
 
+    function trunk(PR, foot, height, radius, bark, r) {
+      const geo = new THREE.CylinderGeometry(radius * 0.55, radius, height, 7, 1, true);
+      PR.geometry(geo, new THREE.Matrix4().makeTranslation(foot[0], foot[1] + height / 2, foot[2]), { aColor: bark, aProp: [0, 0.92, 0, 0] });
+      // three or four limbs climbing out into the crown
+      const limbs = 3 + r.int(0, 1);
+      for (let i = 0; i < limbs; i++) {
+        const len = height * r.range(0.32, 0.5);
+        const limb = new THREE.CylinderGeometry(radius * 0.2, radius * 0.42, len, 5, 1, true).translate(0, len / 2, 0);
+        const m = new THREE.Matrix4().makeRotationY(r.next() * Math.PI * 2).multiply(new THREE.Matrix4().makeRotationZ(r.range(0.45, 0.8)));
+        m.setPosition(foot[0], foot[1] + height * r.range(0.42, 0.7), foot[2]);
+        PR.geometry(limb, m, { aColor: bark, aProp: [0, 0.92, 0, 0] });
+      }
+    }
+
+    function busStop(PR, SG, z, side) {
+      // a glass-backed shelter facing the road: roof, posts, back glass, bench, a lit route board
+      const f = road.frameZ(z);
+      const t = [f.tx, f.tz];
+      const u0 = side * (ROAD_HALF + 4.6);
+      const steel = lin(0x3c4146);
+      const c = P(z, u0, KERB_H);
+      PR.box([c[0], KERB_H + 2.55, c[2]], t, 2.6, 0.95, 0.12, () => ({ aColor: lin(0xcfd3d4), aProp: [0, 0.4, 0.6, 0] }));
+      for (const a of [-2.4, 2.4]) {
+        const pb = P(z + a, side * (ROAD_HALF + 5.35), KERB_H);
+        PR.box(pb, t, 0.06, 0.06, 2.55, () => ({ aColor: steel, aProp: [0, 0.4, 0.8, 0] }));
+        const pf = P(z + a, side * (ROAD_HALF + 3.85), KERB_H);
+        PR.box(pf, t, 0.05, 0.05, 2.55, () => ({ aColor: steel, aProp: [0, 0.4, 0.8, 0] }));
+      }
+      const back = P(z, side * (ROAD_HALF + 5.35), KERB_H + 0.2);
+      PR.box(back, t, 2.35, 0.02, 2.0, () => ({ aColor: lin(0x2a3438), aProp: [0, 0.05, 0.4, 0] }));
+      const seat = P(z, side * (ROAD_HALF + 5.0), KERB_H + 0.42);
+      PR.box(seat, t, 1.8, 0.22, 0.06, () => ({ aColor: lin(0x8a6a48), aProp: [0, 0.7, 0, 0] }));
+      // route board on the end post, glowing after dark
+      const board = P(z + 2.45, side * (ROAD_HALF + 4.6), KERB_H + 1.0);
+      PR.box(board, t, 0.04, 0.55, 1.3, () => ({ aColor: lin(0xdfe8ff), aProp: [GLOW.SOFT, 0.3, 0, 0] }));
+      // a roof sign: the stop's number board
+      const sign = P(z, side * (ROAD_HALF + 3.86), KERB_H + 2.35);
+      PR.box(sign, t, 0.9, 0.03, 0.22, () => ({ aColor: lin(0x2a6ad1), aProp: [GLOW.SOFT, 0.3, 0, 0] }));
+    }
+
+    function bench(PR, z, side) {
+      const f = road.frameZ(z);
+      const t = [f.tx, f.tz];
+      const c = P(z, side * (WALK_OUT - 1.0), KERB_H);
+      PR.box([c[0], KERB_H + 0.42, c[2]], t, 0.9, 0.22, 0.05, () => ({ aColor: lin(0x7c5a3c), aProp: [0, 0.75, 0, 0] }));
+      PR.box(P(z, side * (WALK_OUT - 0.82), KERB_H + 0.5), t, 0.9, 0.03, 0.3, () => ({ aColor: lin(0x7c5a3c), aProp: [0, 0.75, 0, 0] }));
+      for (const a of [-0.75, 0.75]) PR.box(P(z + a, side * (WALK_OUT - 1.0), KERB_H), t, 0.04, 0.2, 0.42, () => ({ aColor: lin(0x2f3336), aProp: [0, 0.4, 0.8, 0] }));
+    }
+
+    function bin(PR, z, side) {
+      const geo = new THREE.CylinderGeometry(0.26, 0.24, 0.85, 10);
+      PR.geometry(geo, new THREE.Matrix4().makeTranslation(...P(z, side * (WALK_OUT - 0.8), KERB_H + 0.425)), { aColor: lin(0x3d5a48), aProp: [0, 0.5, 0.5, 0] });
+    }
+
     function parkTrees(PR, LV, d, b, side, cz0, cz1) {
       const r = new Rng(hash32(world.seed, Math.round(b.z0), side + 70));
       const reach = d.kind === 'park' ? 160 : 110;
-      const n = d.kind === 'park' ? Math.round((b.z1 - b.z0) / 3.2) : Math.round((b.z1 - b.z0) / 12);
+      const n = Math.round((d.kind === 'park' ? (b.z1 - b.z0) / 3.2 : (b.z1 - b.z0) / 12) * TREE_SHARE);
       const bldgs = blockBuildings(d, d.blocks.indexOf(b), side);
       for (let i = 0; i < n; i++) {
         const z = r.range(b.z0 + 12, b.z1 - 12);

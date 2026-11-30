@@ -1,5 +1,5 @@
 // Keys, mouse look and the first-gesture hook that unlocks sound.
-export function createControls({ element, onGesture, onSelect, onCockpit, onDirector, onMute, onLook, onPhoto, onLeavePhoto, isPhoto, onHelp }) {
+export function createControls({ element, onGesture, onSelect, onCockpit, onDirector, onMute, onLook, onPhoto, onLeavePhoto, isPhoto, onHelp, onQuality }) {
   const keys = new Set();
   let dragging = false, lx = 0, ly = 0;
   const gesture = () => onGesture();
@@ -14,6 +14,7 @@ export function createControls({ element, onGesture, onSelect, onCockpit, onDire
     else if (e.code === 'KeyD') onDirector();
     else if (e.code === 'KeyM') onMute();
     else if (e.code === 'KeyH') onPhoto();
+    else if (e.code === 'KeyQ') onQuality();
     else if (e.code === 'Slash' || e.key === '?') onHelp();
   });
   addEventListener('keyup', (e) => keys.delete(e.code));

@@ -7,13 +7,14 @@ import { createGenerator } from './generate.js';
 import { CHUNK_LEN, FAR_HALF_W, RIVER_WATER_Y } from '../world/config.js';
 
 const BEHIND = 420;
-const AHEAD = 2000;
+
 const KEEP = 260;
 
-export function createCity({ scene, origin, world, atmosphere, textures }) {
+export function createCity({ scene, origin, world, atmosphere, textures, quality }) {
+  const AHEAD = quality.ahead;
   const mats = createCityMaterials({ atmosphere, textures });
   const signMat = mats.makeSigns(createSignAtlas());
-  const gen = createGenerator(world);
+  const gen = createGenerator(world, quality);
   const chunks = new Map();         // index -> Group
   let focus = [0];
 

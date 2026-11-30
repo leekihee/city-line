@@ -4,7 +4,7 @@ const [w = 2560, h = 1440, secs = 12] = process.argv.slice(2).map(Number);
 const headed = process.env.HEADED === '1';
 const b = await chromium.launch({ channel: 'chrome', headless: !headed, args: ['--enable-unsafe-webgpu', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-frame-rate-limit', '--disable-gpu-vsync'] });
 const p = await b.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
-await p.goto('http://localhost:5199/?hud=0&perf=1');
+await p.goto('http://localhost:5199/?hud=0&perf=1&' + (process.env.Q || 'q=high'));
 await p.waitForFunction(() => !!window.__city, null, { timeout: 30000 });
 await p.evaluate(() => window.__city.ready);
 await p.evaluate(() => window.__city.setDirector(true));

@@ -8,10 +8,10 @@ import { LAYER } from './globals.js';
 const MAX_FAR = 650;
 const SPLITS = [17, 62, 200, MAX_FAR];
 
-export function createLighting({ scene, camera, renderer, atmosphere }) {
+export function createLighting({ scene, camera, renderer, atmosphere, shadowSize = 2048 }) {
   const sun = new THREE.DirectionalLight(0xffffff, 5);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.set(shadowSize, shadowSize);
   sun.shadow.camera.near = 1;
   sun.shadow.camera.far = 3200;       // must exceed lightMargin + the depth of the widest cascade
   sun.shadow.bias = -0.000018;

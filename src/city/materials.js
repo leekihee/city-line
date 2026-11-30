@@ -5,7 +5,7 @@ import * as THREE from 'three/webgpu';
 import {
   Fn, attribute, vec2, vec3, vec4, float, floor, fract, sin, dot, mix, step, smoothstep, select, abs, max, min,
   positionWorld, normalWorldGeometry, texture, fwidth, exp, time, cameraPosition, normalize, reflect, pow, length,
-  uniform, uv, positionLocal, cos,
+  uniform, uv, positionLocal, cos, cross,
 } from 'three/tsl';
 import { lin } from '../core/math.js';
 import {
@@ -46,19 +46,23 @@ export function createCityMaterials({ atmosphere, textures }) {
     const w = fwidth(cellF).mul(0.75).add(0.002).toVar();
     const roof = normalWorldGeometry.y.greaterThan(0.5);
 
-    // Window openings per style (x across the bay, y up the floor).
-    const winGlass = band(f.x, 0.035, 0.965, w.x).mul(band(f.y, 0.26, 0.97, w.y));
-    const winApt = band(f.x, 0.1, 0.9, w.x).mul(band(f.y, 0.36, 0.9, w.y));
-    const winShop = band(f.x, 0.14, 0.86, w.x).mul(band(f.y, 0.3, 0.84, w.y));
-    const winOffice = band(f.x, 0.2, 0.8, w.x).mul(band(f.y, 0.08, 0.93, w.y));
-    const winPlain = band(f.x, 0.28, 0.72, w.x).mul(band(f.y, 0.36, 0.78, w.y));
-    // Shopfronts: the ground floor of shops and podiums is nearly all glass.
+    // Window openings per style (x across the bay, y up the floor): [x0, x1, y0, y1] in cell units.
     const ground = cell.y.lessThan(0.5);
-    const storefront = band(f.x, 0.04, 0.96, w.x).mul(band(f.y, 0.04, 0.78, w.y));
-    let win = select(isStyle(0), winGlass, select(isStyle(1), winApt, select(isStyle(2), winShop, select(isStyle(3), winOffice, winPlain))));
-    win = select(ground.and(isStyle(2).or(isStyle(0))), storefront, win);
-    win = select(roof, float(0), win).toVar();
-
+    const shopFront = ground.and(isStyle(2).or(isStyle(0)));
+    const bounds = select(shopFront, vec4(0.04, 0.96, 0.04, 0.78),
+      select(isStyle(0), vec4(0.035, 0.965, 0.26, 0.97),
+        select(isStyle(1), vec4(0.1, 0.9, 0.36, 0.9),
+          select(isStyle(2), vec4(0.14, 0.86, 0.3, 0.84),
+            select(isStyle(3), vec4(0.2, 0.8, 0.08, 0.93), vec4(0.28, 0.72, 0.36, 0.78))))));
+    const winBox = (x0, x1, y0, y1) => band(f.x, x0, x1, w.x).mul(band(f.y, y0, y1, w.y));
+    // an aluminium frame 7 cm wide inside each opening, and the reveal: the top of the opening in shade
+    const fx = float(0.07).div(bayW), fy = float(0.07).div(floorH);
+    const outer = winBox(bounds.x, bounds.y, bounds.z, bounds.w);
+    const inner = winBox(bounds.x.add(fx), bounds.y.sub(fx), bounds.z.add(fy), bounds.w.sub(fy));
+    const frame = select(roof, float(0), outer.sub(inner).max(0));
+    const reveal = smoothstep(bounds.w.sub(float(0.35).div(floorH)), bounds.w.sub(fy), f.y).mul(0.55)
+      .add(smoothstep(bounds.x.add(float(0.25).div(bayW)), bounds.x.add(fx), f.x).mul(0.25));
+    const win = select(roof, float(0), inner).toVar();
     // Apartment balconies: a pale band of railing under each row of windows, and unit walls every two bays.
     const rail = isStyle(1).and(roof.not()).select(band(f.y, 0.04, 0.3, w.y), float(0));
     // Office fins stand proud and catch the light.
@@ -71,42 +75,82 @@ export function createCityMaterials({ atmosphere, textures }) {
     const wall1 = mix(wall0, wall0.mul(1.18).add(0.03), rail);
     const wall2 = mix(wall1, wall1.mul(1.12), fin);
     // A little darker where the walls meet the pavement.
-    const wall = wall2.mul(smoothstep(0.0, 2.5, st.y).mul(0.25).add(0.75));
+    const floorTone = hash21(vec2(cell.y.mul(0.37), seed.mul(0.21))).sub(0.5).mul(0.06).add(1);
+    const wall = wall2.mul(smoothstep(0.0, 2.5, st.y).mul(0.25).add(0.75)).mul(floorTone);
     const roofCol = C(0x77746d).mul(noiseTex.sample(p.xz.div(19)).r.mul(0.5).add(0.75));
 
     // Glass: towers carry a tinted mirror, everything else darker panes.
     const hWin = hash21(cell.add(vec2(seed.mul(0.113), seed.mul(0.071))));
     const hWin2 = hash21(cell.mul(1.37).add(vec2(seed.mul(0.29), 3.1)));
     const tint = select(isStyle(0), mix(C(0x4c6a7d), C(0x6a7b78), fract(seed.mul(0.137))), mix(C(0x1c2328), C(0x2b3034), hWin2));
-    const pane = tint.mul(hWin.sub(0.5).mul(0.18).add(1));
+    const pane = tint.mul(hWin.sub(0.5).mul(0.18).add(1)).mul(0.4);
 
-    m.colorNode = select(roof, roofCol, mix(wall, pane, win));
-    m.metalnessNode = select(roof, float(0), mix(float(0.02), select(isStyle(0), float(0.78), float(0.35)), win));
-    m.roughnessNode = select(roof, float(0.92), mix(float(0.82), select(isStyle(0), float(0.05), float(0.12)).add(hWin2.mul(0.06)), win));
+    const frameCol = select(isStyle(1).or(isStyle(2)), C(0xc9c9c4), C(0x6f7478));
+    m.colorNode = select(roof, roofCol, mix(mix(wall, pane, win), frameCol, frame));
+    m.metalnessNode = select(roof, float(0), mix(mix(float(0.02), select(isStyle(0), float(0.7), float(0.25)), win), float(0.8), frame));
+    m.roughnessNode = select(roof, float(0.92), mix(float(0.82), select(isStyle(0), float(0.05), float(0.1)).add(hWin2.mul(0.05)), win));
+
+    // ---- the room behind each window (interior mapping): a box one bay wide, one floor high and a few
+    // metres deep, traced from the eye, so walls, floor, ceiling and furniture shift with parallax.
+    const view = normalize(positionWorld.sub(cameraPosition));
+    const nw = normalWorldGeometry;
+    const T = normalize(cross(nw, vec3(0, 1, 0)).add(vec3(1e-5, 0, 0)));
+    const roomDepth = select(isStyle(1), float(5.5), float(7.5));
+    const d = vec3(dot(view, T).div(bayW), view.y.div(floorH), max(dot(view, nw.negate()), 0.03).div(roomDepth));
+    const eps = 1e-4;
+    const dx = select(abs(d.x).lessThan(eps), float(eps), d.x);
+    const dy = select(abs(d.y).lessThan(eps), float(eps), d.y);
+    const tx = select(dx.greaterThan(0), float(1).sub(f.x).div(dx), f.x.negate().div(dx));
+    const ty = select(dy.greaterThan(0), float(1).sub(f.y).div(dy), f.y.negate().div(dy));
+    const tz = float(1).div(d.z);
+    const tmin = min(min(tx, ty), tz);
+    const hit = vec3(f.x, f.y, 0).add(d.mul(tmin));
+    const onBack = tz.lessThanEqual(min(tx, ty));
+    const onSide = tx.lessThan(min(ty, tz));
+    const onFloor = ty.lessThan(min(tx, tz)).and(dy.lessThan(0));
+    const wallC = mix(C(0xd9cfbd), C(0xb7c0c6), hWin2);
+    const floorC = mix(C(0x6e5139), C(0x5b5d60), hWin);
+    const ceilC = C(0xe8e6e0);
+    // furniture silhouettes against the back wall: a sofa or a desk row, sometimes a tall shelf
+    const officey = isStyle(0).or(isStyle(3));
+    const deskRow = officey.and(hit.y.lessThan(0.3));
+    const sofa = officey.not().and(hit.y.lessThan(0.3)).and(hit.x.greaterThan(hWin.mul(0.3).add(0.1))).and(hit.x.lessThan(hWin.mul(0.3).add(0.6)));
+    const shelf = hit.y.lessThan(0.82).and(hit.x.greaterThan(0.78)).and(hWin2.lessThan(0.5));
+    const furniture = onBack.and(deskRow.or(sofa).or(shelf));
+    const surface = select(furniture, select(officey, C(0x3b3e42), C(0x4a3a30)),
+      select(onBack, wallC, select(onSide, wallC.mul(0.82), select(onFloor, floorC, ceilC))));
+    const depthShade = float(1).sub(hit.z.mul(0.5));
+    const lightSpot = select(onFloor.or(onBack).or(onSide), exp(vec2(hit.x.sub(0.5), hit.z.sub(0.45)).dot(vec2(hit.x.sub(0.5), hit.z.sub(0.45))).mul(-6)).mul(0.9),
+      exp(vec2(hit.x.sub(0.5), hit.z.sub(0.4)).dot(vec2(hit.x.sub(0.5), hit.z.sub(0.4))).mul(-22)).mul(3.5));
+    // blinds drawn part-way in some windows
+    const blindAt = hash21(cell.add(vec2(9.7, seed.mul(0.05)))).mul(0.5).add(0.45);
+    const blind = hWin2.lessThan(select(officey, float(0.45), float(0.3))).and(f.y.greaterThan(blindAt));
 
     // Night: rooms light one by one as the sky darkens; offices whole floors at a time.
     const hFloor = hash21(vec2(cell.y.mul(1.7), seed.mul(0.31)));
-    const officey = isStyle(0).or(isStyle(3));
     const pick = select(officey, hFloor.mul(0.7).add(hWin.mul(0.3)), hWin);
     const on = step(pick, bld.w).mul(smoothstep(hWin2.mul(0.7), hWin2.mul(0.7).add(0.15), u.lamps));
     const warm = mix(C(0xffb468), C(0xffd9a6), hWin2);
-    const cool = mix(C(0xdfe9ff), C(0xfff3dc), hWin2);
-    const colour = select(officey, cool, select(hWin2.greaterThan(0.86), C(0xb9d4ff), warm));
-    // soft pools of light inside the room, never a flat slab
-    const room = noiseTex.sample(st.div(vec2(5.3, 3.1)).add(vec2(hWin, hWin2))).r.mul(0.9).add(0.45);
-    const shopGlow = select(ground.and(isStyle(2).or(isStyle(0))), float(2.4), float(1));
-    const level = hash21(cell.add(vec2(5.1, seed.mul(0.017)))).mul(0.9).add(0.35);
-    const night = colour.mul(win).mul(on).mul(room).mul(level).mul(shopGlow).mul(select(officey, float(0.42), float(0.62)));
-    // By day the panes mirror the sky (and the glow of the low sun), strongest at a glancing angle.
-    const view = normalize(positionWorld.sub(cameraPosition));
-    const nw = normalWorldGeometry;
+    const cool = mix(C(0xe6eeff), C(0xfff3dc), hWin2);
+    const lampC = select(officey, cool, select(hWin2.greaterThan(0.86), C(0xc4dcff), warm));
+    const shopGlow = select(ground.and(isStyle(2).or(isStyle(0))), float(2.2), float(1));
+    const level = hash21(cell.add(vec2(5.1, seed.mul(0.017)))).mul(0.7).add(0.5);
+    const lampLight = lampC.mul(on).mul(level).mul(shopGlow).mul(select(officey, float(0.55), float(0.7)));
+    const dayLight = u.sunColor.mul(0.012).add(vec3(0.05, 0.055, 0.06)).mul(float(1).sub(u.lamps.mul(0.8)));
+    const roomRad = surface.mul(depthShade).mul(lampLight.mul(lightSpot.add(0.45)).add(dayLight));
+    const blindRad = C(0xd8d2c4).mul(lampLight.mul(0.7).add(dayLight.mul(1.4)));
+    const inside = select(blind, blindRad, roomRad);
+
+    // The panes mirror the sky (and the glow of the low sun), strongest at a glancing angle.
     const refl0 = reflect(view, nw);
     const refl = vec3(refl0.x, abs(refl0.y).mul(0.8).add(0.04), refl0.z);
     const cosT = max(dot(view.negate(), nw), 0);
-    const fres = float(0.06).add(float(0.94).mul(pow(float(1).sub(cosT), 4)));
-    const mirror = select(isStyle(0), float(0.75), float(0.3));
-    const skyGlass = atmosphere.skyReflect(refl).mul(fres).mul(mirror).mul(win).mul(float(1).sub(on.mul(0.85)));
-    m.emissiveNode = night.add(skyGlass);
+    const fres = float(0.05).add(float(0.95).mul(pow(float(1).sub(cosT), 4)));
+    const mirror = select(isStyle(0), float(0.72), float(0.28));
+    const glassRefl = fres.mul(mirror).add(select(isStyle(0), float(0.12), float(0.02)));
+    const skyGlass = atmosphere.skyReflect(refl).mul(glassRefl);
+    const throughGlass = inside.mul(float(1).sub(glassRefl).mul(select(isStyle(0), float(0.65), float(0.9))));
+    m.emissiveNode = throughGlass.mul(float(1).sub(reveal)).add(skyGlass.mul(float(1).sub(reveal.mul(0.6)))).mul(win);
     return m;
   }
 
@@ -283,11 +327,14 @@ export function createCityMaterials({ atmosphere, textures }) {
     const sky = atmosphere.skyReflect(r);
     // City lights broken into long shimmering streaks after dark.
     const streak = noiseTex.sample(vec2(p.x.div(9), p.z.div(0.6)).add(vec2(0, t.mul(20)))).b;
-    const lights = smoothstep(0.72, 0.9, streak).mul(u.lamps).mul(smoothstep(30, 300, length(p.sub(cameraPosition))));
-    m.colorNode = C(0x1e2a2c);
+    const far = smoothstep(30, 300, length(p.sub(cameraPosition)));
+    const lights = smoothstep(0.62, 0.88, streak).mul(u.lamps).mul(far);
+    // the lit skyline mirrored low on the water: a warm band just under the horizon, broken by the ripples
+    const skyline = pow(float(1).sub(abs(r.y).min(1)), 14).mul(u.lamps).mul(streak.mul(0.8).add(0.4));
+    m.colorNode = C(0x18272d);
     m.roughnessNode = float(1);
     m.metalnessNode = float(0);
-    m.emissiveNode = sky.mul(fres.mul(0.85).add(0.06)).add(C(0xffc27a).mul(lights).mul(1.2));
+    m.emissiveNode = sky.mul(fres.mul(0.9).add(0.08)).add(C(0xffc27a).mul(lights).mul(2.4)).add(C(0xffb066).mul(skyline).mul(0.9));
     return m;
   }
 
