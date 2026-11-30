@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>City Line</title>
+  <link rel="icon" href="data:," />
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+    canvas { display: block; width: 100vw; height: 100vh; opacity: 0; transition: opacity 1s ease; touch-action: none; cursor: grab; }
+    canvas.shown { opacity: 1; }
+    body.director, body.director canvas { cursor: none; }
+    :root { --ink: #f3ede4; --accent: #ffc76b; --edge: clamp(16px, 2.4vw, 34px);
+            --sans: "Apple SD Gothic Neo", "Pretendard", "Segoe UI", system-ui, sans-serif; }
+
+    #loader { position: fixed; inset: 0; display: grid; place-content: center; gap: 18px; text-align: center; color: var(--ink);
+              font: 300 13px/1.5 var(--sans); letter-spacing: 0.22em; text-transform: uppercase; transition: opacity 1s ease; z-index: 5; }
+    #loader h1 { margin: 0; font: 200 34px/1 var(--sans); letter-spacing: 0.5em; }
+    #loader .bar { width: 220px; height: 1px; background: rgba(255,255,255,0.15); margin: 0 auto; }
+    #loader .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width 0.3s ease; }
+    #loader.gone { opacity: 0; pointer-events: none; }
+    #fade { position: fixed; inset: 0; background: #000; opacity: 0; transition: opacity 1.4s ease; pointer-events: none; z-index: 4; }
+    #fade.on { opacity: 1; }
+    #failure { position: fixed; inset: 0; display: none; place-content: center; text-align: center; color: var(--ink); font: 15px/1.6 var(--sans); padding: 16px; }
+
+    #hud { position: fixed; inset: 0; pointer-events: none; color: var(--ink); font-family: var(--sans); opacity: 0; transition: opacity 1s ease;
+           text-shadow: 0 1px 3px rgba(0,0,0,0.7), 0 0 16px rgba(0,0,0,0.45); }
+    #hud.show { opacity: 1; }
+    #hud.director, #hud.photo { opacity: 0; }
+    #hud section, #hud nav { position: absolute; }
+    #hud .caps { font-size: 11px; font-weight: 600; letter-spacing: 0.22em; text-transform: uppercase; color: var(--accent); }
+    #hud .tl { top: var(--edge); left: var(--edge); display: flex; align-items: center; gap: 14px; }
+    #hud .time { font: 200 40px/1 var(--sans); font-variant-numeric: tabular-nums; }
+    #hud .rule { width: 1px; height: 36px; background: linear-gradient(transparent, var(--accent), transparent); }
+    #hud .sky { font-size: 14px; }
+    #hud .tr { top: var(--edge); right: var(--edge); text-align: right; }
+    #hud .name { font: 300 22px/1.3 var(--sans); margin-top: 3px; }
+    #hud .next { font-size: 13px; opacity: 0.85; font-variant-numeric: tabular-nums; }
+    #hud .br { right: var(--edge); bottom: var(--edge); text-align: right; width: 170px; }
+    #hud .kmh { font: 200 56px/0.95 var(--sans); font-variant-numeric: tabular-nums; }
+    #hud .unit { font-size: 12px; letter-spacing: 0.2em; opacity: 0.8; }
+    #hud .gauge { height: 2px; background: rgba(255,255,255,0.18); margin-top: 8px; }
+    #hud .gauge i { display: block; height: 100%; width: 0; background: var(--accent); transition: width 0.15s linear; }
+    #hud .bl { left: var(--edge); bottom: var(--edge); display: flex; gap: 10px; }
+    #hud button { width: 44px; height: 44px; padding: 0; display: grid; place-items: center; pointer-events: auto; cursor: pointer; color: var(--ink);
+                  background: rgba(10,10,14,0.38); border: 1px solid rgba(255,199,107,0.5); border-radius: 4px; }
+    #hud button:hover { background: rgba(10,10,14,0.62); border-color: var(--accent); }
+    #hud button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    #hud svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+    #hud .label { position: absolute; left: 50%; bottom: var(--edge); transform: translateX(-50%); font: 300 16px/1.5 var(--sans); letter-spacing: 0.08em;
+                  opacity: 0; transition: opacity 0.5s ease; white-space: nowrap; max-width: calc(100vw - 420px); overflow: hidden; text-overflow: ellipsis; }
+    #hud .label.on { opacity: 0.95; }
+    @media (max-width: 720px) { #hud .tr { display: none; } #hud .label { max-width: calc(100vw - 32px); bottom: 90px; } }
+  </style>
+</head>
+<body>
+  <div id="loader"><h1>CITY LINE</h1><div class="bar"><i></i></div><div class="stage">Loading</div></div>
+  <div id="fade"></div>
+  <div id="failure"><div><h2>This drive needs WebGPU</h2><p></p></div></div>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

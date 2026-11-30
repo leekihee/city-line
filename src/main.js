@@ -1,0 +1,240 @@
+// The endless drive: wires the city, the renderer, the cars, the cameras and the sound together.
+import * as THREE from 'three/webgpu';
+import { createRenderer, createPipeline, pixelRatioFor } from './render/pipeline.js';
+import { createNoiseTextures } from './render/noise-textures.js';
+import { createAtmosphere } from './render/atmosphere.js';
+import { createLighting } from './render/lighting.js';
+import { createTimeOfDay } from './render/timeofday.js';
+import { createOrigin } from './render/origin.js';
+import { LAYER } from './render/globals.js';
+import { createWorld } from './world/world.js';
+import { START_Z } from './world/config.js';
+import { createCity } from './city/index.js';
+import { createTraffic } from './vehicles/traffic.js';
+import { createDirector, SHOTS } from './camera/director.js';
+import { createAudio } from './audio/audio.js';
+import { createHud } from './ui/hud.js';
+import { createControls } from './ui/controls.js';
+import { clamp } from './core/math.js';
+
+const params = new URLSearchParams(location.search);
+const HUD = params.get('hud') !== '0';
+const MAX_SPEED = 33;          // ~120 km/h
+const CRUISE = 15;             // ~54 km/h
+const log = (...a) => console.log('[city]', ...a);
+
+const loaderEl = document.getElementById('loader');
+const setStage = (text, frac) => {
+  loaderEl.querySelector('.stage').textContent = text;
+  if (frac !== undefined) loaderEl.querySelector('.bar i').style.width = `${Math.round(frac * 100)}%`;
+};
+let readyResolve, readyReject;
+window.__city = { ready: new Promise((a, b) => { readyResolve = a; readyReject = b; }) };
+const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
+
+async function boot() {
+  const started = performance.now();
+  setStage('Starting the engine', 0.05);
+  const renderer = await createRenderer({ trackTimestamp: params.has('perf') });
+  const canvas = renderer.domElement;
+  document.body.appendChild(canvas);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.3, 9000);
+  camera.layers.enable(LAYER.NO_REFLECT);
+  const resize = () => {
+    renderer.setPixelRatio(pixelRatioFor(innerWidth, innerHeight));
+    renderer.setSize(innerWidth, innerHeight);
+    camera.aspect = innerWidth / innerHeight;
+    camera.updateProjectionMatrix();
+  };
+  resize();
+
+  await nextFrame();
+  setStage('Painting the sky', 0.12);
+  const textures = createNoiseTextures();
+  const atmosphere = createAtmosphere({ renderer, scene, textures });
+  const lighting = createLighting({ scene, camera, renderer, atmosphere });
+  const post = createPipeline({ renderer, scene, camera });
+  addEventListener('resize', () => { resize(); lighting.cameraChanged(); });
+
+  const tod = createTimeOfDay({ start: params.has('time') ? Number(params.get('time')) : 0.08, speed: params.has('dayspeed') ? Number(params.get('dayspeed')) : 1 });
+  const applySky = () => {
+    atmosphere.apply(tod.params);
+    // City air: hazier at distance than open country, with little valley mist.
+    const u = atmosphere.uniforms;
+    u.fogDensity.value *= 1.9;
+    u.valleyDensity.value *= 0.35;
+    u.valleyBase.value = -20;
+    lighting.apply(tod.params);
+  };
+  applySky();
+
+  setStage('Laying out the city', 0.2);
+  const world = createWorld();
+  const { road, layout } = world;
+  const origin = createOrigin();
+  const city = createCity({ scene, origin, world, atmosphere, textures });
+  const traffic = createTraffic({ scene, world, origin, atmosphere });
+  const director = createDirector({ camera, world });
+  const audio = createAudio();
+
+  const state = { s: road.sOfZ(START_Z), speed: CRUISE, time: 0, timeScale: 1, throttle: 0, lastFov: 0, fade: 0, fading: false };
+  let controls = null;
+
+  function heroAt() {
+    const z = road.zOfS(state.s);
+    origin.update(z);
+    return z;
+  }
+
+  const fadeEl = document.getElementById('fade');
+  function step(dt) {
+    state.time += dt;
+    const throttle = controls?.throttle ?? 0;
+    state.throttle = throttle;
+    if (throttle) state.speed = clamp(state.speed + throttle * 4 * dt, 0, MAX_SPEED);
+    state.s += state.speed * dt;
+    const z = heroAt();
+    traffic.update(dt, state.s, state.speed, state.time);
+    const h = traffic.heroState;
+    const camTrue = director.frame(h, dt, origin.z);
+    if (Math.abs(camera.fov - state.lastFov) > 0.05) { lighting.cameraChanged(); state.lastFov = camera.fov; }
+
+    city.setFocus(z);
+    city.update(1);
+    city.follow(camTrue);
+
+    tod.update(dt);
+    // After night has held a while, fade through black into a new golden hour.
+    if (tod.wantsNewDay && !state.fading) {
+      state.fading = true;
+      fadeEl.classList.add('on');
+      setTimeout(() => { tod.newDay(); state.envDirty = true; fadeEl.classList.remove('on'); state.fading = false; }, 1600);
+    }
+    applySky();
+    renderer.toneMappingExposure = tod.params.exposure * 1.12 * (director.id === 'cockpit' ? 1.08 : 1);
+    atmosphere.follow(camTrue, camera, canvas.height);
+    atmosphere.update(dt, tod.params, state.envDirty);
+    state.envDirty = false;
+    audio.update(dt, {
+      speed: state.speed, inside: director.id === 'cockpit', throttle: Math.max(0, throttle),
+      passing: traffic.nearest(camTrue.x, camTrue.z),
+    });
+  }
+
+  function render() {
+    lighting.beforeRender();
+    post.render();
+  }
+
+  // ---- load the world around the start
+  async function waitForCity(z, behind = 300, ahead = 1400) {
+    city.setFocus(z);
+    let total = 0;
+    while (!city.isReady(z, behind, ahead)) {
+      city.update(3);
+      total++;
+      if (total % 3 === 0) { setStage('Raising the towers', 0.25 + Math.min(0.5, total / 60)); await nextFrame(); }
+    }
+  }
+  const z0 = heroAt();
+  traffic.reset(state.s, state.speed);
+  await waitForCity(z0);
+  director.start({ ...traffic.heroState, s: state.s, speed: state.speed }, params.get('cam') && SHOTS.includes(params.get('cam')) ? params.get('cam') : 'drone');
+  state.envDirty = true;
+  step(0);
+  setStage('Compiling shaders', 0.85);
+  await nextFrame();
+  await post.scenePass.compileAsync?.(renderer);
+  atmosphere.refreshEnvironment();
+  render();
+  await renderer.backend.device.queue.onSubmittedWorkDone();
+  log(`ready in ${(performance.now() - started).toFixed(0)} ms, ${city.chunkCount} chunks`);
+
+  // ---- HUD and controls
+  const hud = createHud({
+    enabled: HUD,
+    onPhoto: () => hud.togglePhoto(),
+    read: () => {
+      const z = road.zOfS(state.s);
+      const next = layout.nextStreet(z);
+      return { t: tod.t, speed: state.speed, district: layout.districtAt(z).name, nextStreet: next === null ? null : next - z };
+    },
+    sound: { state: () => audio.state(), toggle: () => { const was = audio.state(); audio.start(); if (was !== 'waiting') audio.toggleMute(); } },
+  });
+  director.on('cut', (id) => { hud.shot(id); state.envDirty = state.envDirty; });
+  const heroNow = () => traffic.heroState;
+  controls = createControls({
+    element: canvas,
+    onGesture: () => audio.start(),
+    onSelect: (i) => { director.select(heroNow(), SHOTS[i]); },
+    onCockpit: () => director.select(heroNow(), director.id === 'cockpit' ? 'chase' : 'cockpit'),
+    onDirector: () => { director.setDirector(heroNow(), !director.director); document.body.classList.toggle('director', director.director); hud.setDirector(director.director); },
+    onMute: () => audio.toggleMute(),
+    onLook: (dx, dy) => director.addLook(dx, dy),
+    onPhoto: () => hud.togglePhoto(),
+    onLeavePhoto: () => hud.setPhoto(false),
+    isPhoto: () => hud.photo,
+    onHelp: () => hud.flash('1–7 cameras · C driver · D director · W/S speed · H photo · M sound · drag to look', 6000),
+  });
+
+  // ---- main loop
+  let last = performance.now();
+  const recent = [];
+  function loop() {
+    const now = performance.now();
+    const interval = now - last;
+    last = now;
+    const dt = Math.min(interval / 1000, 1 / 20);
+    step(dt * state.timeScale);
+    render();
+    hud.update(now);
+    recent.push(interval);
+    if (recent.length > 120) recent.shift();
+  }
+
+  Object.assign(window.__city, {
+    /** Jump to a moment for screenshots: { time, shot, s, at } (at = seconds to run after composing). */
+    async compose({ time = null, shot = 'chase', s = null, at = 1.5, side } = {}) {
+      if (time !== null) tod.set(time);
+      if (s !== null) state.s = s;
+      const z = heroAt();
+      traffic.reset(state.s, state.speed);
+      await waitForCity(z);
+      director.start(traffic.heroState, shot, side !== undefined ? { side } : {});
+      state.envDirty = true;
+      for (let t = 0; t < at; t += 1 / 30) step(1 / 30);
+      if (time !== null) { tod.set(time); state.envDirty = true; step(0); }
+      await waitForCity(road.zOfS(state.s));
+      state.timeScale = 0;
+      step(0);
+      await nextFrame(); await nextFrame();
+      return { s: state.s, shot: director.id };
+    },
+    resume() { state.timeScale = 1; },
+    setDirector(on) { if (director.director !== on) controls && director.setDirector(heroNow(), on); },
+    info: () => ({ s: state.s, z: road.zOfS(state.s), speed: state.speed, tod: tod.t, shot: director.id, district: layout.districtAt(road.zOfS(state.s)).kind }),
+    stats: () => ({
+      fps: Math.round(1000 / (recent.reduce((a, b) => a + b, 0) / Math.max(1, recent.length))),
+      drawCalls: renderer.info.render.drawCalls, triangles: renderer.info.render.triangles, chunks: city.chunkCount,
+    }),
+    layout, road, renderer, scene, camera, tod, traffic, director,
+  });
+
+  renderer.setAnimationLoop(loop);
+  await nextFrame();
+  canvas.classList.add('shown');
+  loaderEl.classList.add('gone');
+  hud.show();
+  readyResolve({ ms: Math.round(performance.now() - started) });
+  if (params.get('director') === '1') controls && (director.setDirector(heroNow(), true), document.body.classList.add('director'), hud.setDirector(true));
+}
+
+boot().catch((error) => {
+  console.error(error);
+  readyReject(error);
+  loaderEl.querySelector('.stage').textContent = '';
+  const box = document.getElementById('failure');
+  box.querySelector('p').textContent = `${error.message} Use a current Chrome or Edge with hardware acceleration switched on.`;
+  box.style.display = 'grid';
+});

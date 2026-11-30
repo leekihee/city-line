@@ -1,0 +1,94 @@
+// Shop signs drawn in code: one canvas atlas of Hangul shop names, horizontal boards across the top and
+// tall vertical boards along the bottom. Nothing here is an image file.
+import * as THREE from 'three/webgpu';
+
+const WORDS = [
+  '카페', '편의점', '치킨', '노래방', '약국', '병원', '부동산', '안경', '김밥', '분식', '호프', '한식당',
+  '베이커리', '꽃집', '세탁소', 'PC방', '피트니스', '은행', '서점', '미용실', '수학학원', '치과', '마트', '갈비',
+  '국수', '떡볶이', 'COFFEE', '24시', '헬스', '문구', '사진관', '정육점', '내과', '삼겹살', '빵집', '네일',
+  '영어학원', '당구장', '스터디카페', '돈까스', '냉면', '족발', '횟집', '태권도', '피아노', '안과', '독서실', '곱창',
+];
+const VERTICAL = ['노래방', '약국', '병원', '치과', '모텔', '학원', '호프', '갈비', '헬스', '당구', '내과', '사우나', '카페', '안경', '찜질방', '한의원'];
+
+// background, text, accent
+const SCHEMES = [
+  ['#c8102e', '#ffffff', '#ffd34d'], ['#0b3d91', '#ffffff', '#7fd1ff'], ['#ffffff', '#c8102e', '#1a1a1a'],
+  ['#111111', '#ffcf3f', '#ff5a3c'], ['#0f7a4a', '#ffffff', '#c8f7a0'], ['#f6d32d', '#1a1a1a', '#c8102e'],
+  ['#ffffff', '#0b3d91', '#0b3d91'], ['#5a1a7a', '#ffffff', '#ff9bf0'], ['#ff6a00', '#ffffff', '#fff2a8'],
+  ['#1b1b2e', '#5ff3ff', '#ff4fd8'], ['#efe6d2', '#4a2d16', '#a0522d'], ['#0a5f74', '#ffffff', '#ffe066'],
+];
+
+export const ATLAS = { size: 2048, hCols: 4, hRows: 12, vCols: 16 };
+const FONT = '"Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif';
+
+export function createSignAtlas() {
+  const { size, hCols, hRows, vCols } = ATLAS;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const x = c.getContext('2d');
+  x.fillStyle = '#222';
+  x.fillRect(0, 0, size, size);
+  const cw = size / hCols, ch = 128;
+  for (let i = 0; i < hCols * hRows; i++) {
+    const [bg, fg, ac] = SCHEMES[(i * 7) % SCHEMES.length];
+    const word = WORDS[i % WORDS.length];
+    const x0 = (i % hCols) * cw, y0 = Math.floor(i / hCols) * ch;
+    x.fillStyle = bg;
+    x.fillRect(x0, y0, cw, ch);
+    // a frame and an accent stripe like a real light box
+    x.fillStyle = ac;
+    x.fillRect(x0, y0 + ch - 12, cw, 6);
+    x.strokeStyle = 'rgba(0,0,0,0.35)';
+    x.lineWidth = 6;
+    x.strokeRect(x0 + 3, y0 + 3, cw - 6, ch - 6);
+    x.fillStyle = fg;
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    let fs = 78;
+    x.font = `800 ${fs}px ${FONT}`;
+    while (x.measureText(word).width > cw - 60 && fs > 30) { fs -= 4; x.font = `800 ${fs}px ${FONT}`; }
+    x.fillText(word, x0 + cw / 2, y0 + ch / 2 - 2);
+    // a small phone number or tag for texture
+    x.font = `500 16px ${FONT}`;
+    x.globalAlpha = 0.75;
+    x.fillText(`02-${1000 + ((i * 7919) % 8999)}-${1000 + ((i * 104729) % 8999)}`, x0 + cw - 90, y0 + 20);
+    x.globalAlpha = 1;
+  }
+  const vy0 = hRows * ch, vw = size / vCols, vh = size - vy0;
+  for (let i = 0; i < vCols; i++) {
+    const [bg, fg, ac] = SCHEMES[(i * 5 + 3) % SCHEMES.length];
+    const word = VERTICAL[i % VERTICAL.length];
+    const x0 = i * vw;
+    x.fillStyle = bg;
+    x.fillRect(x0, vy0, vw, vh);
+    x.fillStyle = ac;
+    x.fillRect(x0 + 6, vy0 + 6, vw - 12, 8);
+    x.fillRect(x0 + 6, vy0 + vh - 14, vw - 12, 8);
+    x.fillStyle = fg;
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    const chars = [...word];
+    const step = Math.min(110, (vh - 60) / chars.length);
+    x.font = `800 ${Math.floor(step * 0.8)}px ${FONT}`;
+    chars.forEach((chr, k) => x.fillText(chr, x0 + vw / 2, vy0 + 30 + step * (k + 0.5) + (vh - 60 - step * chars.length) / 2));
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  return tex;
+}
+
+/** UV rectangle [u0, v0, u1, v1] of horizontal sign i or vertical sign i (canvas flipped: v = 1 at the top). */
+export function signUV(i, vertical = false) {
+  const { size, hCols, hRows, vCols } = ATLAS;
+  if (!vertical) {
+    const k = i % (hCols * hRows);
+    const col = k % hCols, row = Math.floor(k / hCols);
+    const pad = 2 / size;
+    return [col / hCols + pad, 1 - ((row + 1) * 128) / size + pad, (col + 1) / hCols - pad, 1 - (row * 128) / size - pad];
+  }
+  const k = i % vCols;
+  const vy0 = hRows * 128;
+  return [k / vCols + 2 / size, 0, (k + 1) / vCols - 2 / size, 1 - vy0 / size];
+}
