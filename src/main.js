@@ -14,6 +14,7 @@ import { createWorld } from './world/world.js';
 import { START_Z } from './world/config.js';
 import { createCity } from './city/index.js';
 import { createTraffic } from './vehicles/traffic.js';
+import { createPeople } from './people/people.js';
 import { createDirector, SHOTS } from './camera/director.js';
 import { createAudio } from './audio/audio.js';
 import { createHud } from './ui/hud.js';
@@ -85,6 +86,7 @@ async function boot() {
   const origin = createOrigin();
   const city = createCity({ scene, origin, world, atmosphere, textures, quality });
   const traffic = createTraffic({ scene, world, origin, atmosphere, density: quality.traffic });
+  const people = createPeople({ scene, world, origin, atmosphere, density: quality.people });
   const director = createDirector({ camera, world });
   const rain = createRain({ scene, atmosphere, count: quality.rain });
   city.materials.ssrOn.value = post.ssrOn ? 1 : 0;
@@ -120,6 +122,7 @@ async function boot() {
     state.s += state.speed * dt;
     const z = heroAt();
     traffic.update(dt, state.s, state.speed, state.time);
+    people.update(dt, state.s);
     const h = traffic.heroState;
     let camTrue = director.frame(h, dt, origin.z);
     if (state.orbit) camTrue = orbitCamera(h, state.orbit);
@@ -169,6 +172,7 @@ async function boot() {
   }
   const z0 = heroAt();
   traffic.reset(state.s, state.speed);
+  people.reset(state.s);
   await waitForCity(z0);
   director.start({ ...traffic.heroState, s: state.s, speed: state.speed }, params.get('cam') && SHOTS.includes(params.get('cam')) ? params.get('cam') : 'drone');
   state.envDirty = true;
@@ -256,6 +260,7 @@ async function boot() {
       if (s !== null) state.s = s;
       const z = heroAt();
       traffic.reset(state.s, state.speed);
+      people.reset(state.s);
       await waitForCity(z);
       director.start(traffic.heroState, shot, side !== undefined ? { side } : {});
       state.envDirty = true;
