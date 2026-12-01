@@ -4,7 +4,7 @@
 import * as THREE from 'three/webgpu';
 import {
   pass, uniform, vec4, float, luminance, smoothstep, mix, min, max, mrt, output, normalView, packNormalToRGB,
-  unpackRGBToNormal, sample, vec3,
+  unpackRGBToNormal, sample, vec3, vec2, screenUV, uv, perspectiveDepthToViewZ,
 } from 'three/tsl';
 import { ssr } from 'three/addons/tsl/display/SSRNode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
@@ -55,6 +55,8 @@ export function createPipeline({ renderer, scene, camera, quality }) {
   // Reflections in the wet street and the river: what is on screen, mirrored, blurred by roughness.
   let ssrNode = null;
   const ssrStrength = uniform(0);
+  const ssrTexel = uniform(new THREE.Vector2(1e-3, 1e-3));
+  const bufferSize = new THREE.Vector2();
   let reflected = null;
   if (useSSR) {
     // strength in the normal's alpha; puddles (strong) are sharp, merely wet asphalt (weak) blurred
@@ -66,13 +68,25 @@ export function createPipeline({ renderer, scene, camera, quality }) {
     ssrNode.thickness.value = 0.6;
     ssrNode.maxLuminance.value = 40;
     ssrNode.blurQuality = 1;
-    reflected = vec4(ssrNode.getTextureNode().rgb.mul(ssrStrength), 0);
+    // The trace runs at a fraction of the screen, so hit edges come out as blocks. Upsample through a small
+    // tent that is longer vertically, the way reflections in a wet street smear: blocks become streaks.
+    const ssrTex = ssrNode.getTextureNode();
+    const tap = (dx, dy) => ssrTex.sample(screenUV.add(ssrTexel.mul(vec2(dx, dy)))).rgb;
+    const soft = tap(0, 0).mul(0.28)
+      .add(tap(0.8, 0).add(tap(-0.8, 0)).mul(0.14))
+      .add(tap(0, 1.6).add(tap(0, -1.6)).mul(0.14))
+      .add(tap(0, 3.2).add(tap(0, -3.2)).mul(0.08));
+    reflected = vec4(soft.mul(ssrStrength), 0);
   }
   let aoNode = null;
   if (useAO) {
     aoNode = ao(depthTex, sceneNormal, camera);
     aoNode.resolutionScale = quality.ao;
-    aoNode.radius.value = 1.6;          // metres: kerbs, wall feet, window reveals, under cars
+    // 1.6 m (kerbs, wall feet, window reveals, under cars) for anything beyond ~13 m, shrinking nearer the
+    // eye: a fixed world radius would span half the screen on a car a few metres away, and cost as much
+    const near = uniform(camera.near), far = uniform(camera.far);
+    const dist = perspectiveDepthToViewZ(depthTex.sample(uv()).r, near, far).negate();
+    aoNode.radius = min(float(1.6), dist.mul(0.06)).max(0.04);
     aoNode.thickness.value = 2.5;
     aoNode.distanceFallOff.value = 1.0;
     aoNode.scale.value = 1.15;
@@ -92,10 +106,10 @@ export function createPipeline({ renderer, scene, camera, quality }) {
     outputs.set(key, node);
     return node;
   }
-  let aoOn = useAO, ssrOn = false;
+  let aoOn = useAO, ssrOn = false, aoHeld = false;
   pipeline.outputNode = outputFor(aoOn, ssrOn);
   const apply = () => {
-    const node = outputFor(aoOn, ssrOn);
+    const node = outputFor(aoOn && !aoHeld, ssrOn);
     if (pipeline.outputNode !== node) { pipeline.outputNode = node; pipeline.needsUpdate = true; }
   };
   return {
@@ -109,13 +123,26 @@ export function createPipeline({ renderer, scene, camera, quality }) {
       const want = !!ssrNode && w > 0.02;
       if (want !== ssrOn) { ssrOn = want; apply(); }
     },
+    /** Occlusion is held off from the driver's seat: its 1.6 m radius spans most of the screen on the cabin
+     *  half a metre away, which costs a third of the frame and adds nothing to the dark trim. */
+    holdAO(on) {
+      if (on === aoHeld) return;
+      aoHeld = on;
+      apply();
+    },
     /** Auto quality can drop the occlusion at runtime. */
     setAO(on) {
       if (!aoNode || on === aoOn) return;
       aoOn = on;
       apply();
     },
-    render: () => pipeline.render(),
+    render: () => {
+      if (ssrOn) {
+        renderer.getDrawingBufferSize(bufferSize);
+        ssrTexel.value.set(1 / Math.max(1, bufferSize.x * quality.ssr), 1 / Math.max(1, bufferSize.y * quality.ssr));
+      }
+      pipeline.render();
+    },
   };
 }
 

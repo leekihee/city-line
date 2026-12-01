@@ -314,6 +314,22 @@ function truckChassis(B, spec) {
   box(B, 0, 0.5, 2.5, 1.66, 0.16, 0.14, PART.BLACK);
 }
 
+/** Where the hero's mirror glasses are (car frame), for the live mirror images: matrix, size, facing -Z. */
+export function mirrorPanels(kind = 'sedan') {
+  const spec = SPECS[kind];
+  const off = spec.offset ?? 0;
+  const width = curve(spec.width), belt = curve(spec.belt);
+  const mz = spec.cabin.wsBase - 0.32, my = belt(mz) + 0.13;
+  const out = [];
+  for (const sx of [1, -1]) {
+    out.push({ side: sx, matrix: new THREE.Matrix4().makeTranslation(sx * (width(mz) + 0.1), my, mz - 0.074 - 0.0048 + off), w: 0.164, h: 0.104 });
+  }
+  out.push({ side: 0, matrix: rearMirrorMatrix(spec).multiply(new THREE.Matrix4().makeTranslation(0, 0, -0.0238)), w: 0.208, h: 0.045 });
+  return out;
+}
+const rearMirrorMatrix = (spec) => new THREE.Matrix4().compose(new THREE.Vector3(0, spec.cabin.roof - 0.13, spec.cabin.roofEnd + 0.06),
+  new THREE.Quaternion().setFromEuler(new THREE.Euler(0.12, -0.22, 0)), new THREE.Vector3(1, 1, 1));
+
 /** The cabin as seen from the driver's seat: the inside of the body shell, dash, wheel, seats. */
 export function buildInterior(kind = 'sedan') {
   const spec = SPECS[kind];
@@ -356,8 +372,7 @@ export function buildInterior(kind = 'sedan') {
   }
   // rear-view mirror: a rounded housing on a stem from the roof, its glass turned a little towards the driver
   {
-    const at = new THREE.Matrix4().compose(new THREE.Vector3(0, spec.cabin.roof - 0.13, spec.cabin.roofEnd + 0.06),
-      new THREE.Quaternion().setFromEuler(new THREE.Euler(0.12, -0.22, 0)), new THREE.Vector3(1, 1, 1));
+    const at = rearMirrorMatrix(spec);
     const housing = new THREE.CapsuleGeometry(0.034, 0.17, 4, 12).rotateZ(Math.PI / 2).scale(1, 1, 0.62);
     B.geometry(housing, at, { aPart: PART.BLACK });
     B.geometry(new THREE.BoxGeometry(0.215, 0.05, 0.004).translate(0, 0, -0.021), at, { aPart: PART.CHROME });
@@ -654,5 +669,28 @@ export function vehicleMaterial({ atmosphere, instanced, paint = 0x1c2c44, brake
   m.envMapIntensity = 1.4;
   const lit = select(is(4), head, select(is(5), tail, select(is(7), taxi, select(is(10), drl, select(is(8), plate, select(is(11), screen, vec3(0)))))));
   m.emissiveNode = lit.add(skyR.mul(mirror));
+  return m;
+}
+
+/** The cabin seen from the driver's seat: plain trim colours, the screen lit. It fills half the frame in
+ *  that view, so it skips everything the body paint needs (clearcoat, painted masks, sky reflections). */
+export function interiorMaterial({ atmosphere }) {
+  const m = new THREE.MeshStandardNodeMaterial();
+  const u = atmosphere.uniforms;
+  const part = floor(attribute('aPart', 'float').add(0.5));
+  const is = (q) => abs(part.sub(q)).lessThan(0.5);
+  const C = (hex) => vec3(...lin(hex));
+  m.colorNode = select(is(PART.LINER), C(0x2a2a29), select(is(PART.BLACK), C(0x121314), select(is(PART.CHROME), C(0xc2c6ca), C(0x1b1c1f))));
+  m.metalnessNode = select(is(PART.CHROME), float(1), float(0));
+  m.roughnessNode = select(is(PART.CHROME), float(0.16), float(0.75));
+  // the centre screen in dark mode: a night map, grey streets and a blue route
+  const p = attribute('position', 'vec3');
+  const aa = (v) => fwidth(v).mul(0.8).add(0.001);
+  const band = (v, a, b) => smoothstep(float(a).sub(aa(v)), float(a).add(aa(v)), v).mul(smoothstep(float(b).add(aa(v)), float(b).sub(aa(v)), v));
+  const sp = p.xy.mul(vec2(60, 60));
+  const streets = band(fract(sp.x.add(sp.y.mul(0.35))), 0.0, 0.08).add(band(fract(sp.y.mul(0.8).sub(sp.x.mul(0.2))), 0.0, 0.1)).min(1);
+  const route = band(fract(sp.x.mul(0.25).add(0.2)), 0.0, 0.04).mul(smoothstep(0.75, 0.7, fract(sp.y.mul(0.1))));
+  const screen = mix(mix(vec3(0.008, 0.012, 0.02), vec3(0.045, 0.05, 0.058), streets), vec3(0.05, 0.22, 0.6), route).mul(u.lamps.mul(0.4).add(0.6));
+  m.emissiveNode = select(is(PART.SCREEN), screen, vec3(0));
   return m;
 }

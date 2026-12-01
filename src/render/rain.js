@@ -77,6 +77,10 @@ export function createRain({ scene, atmosphere, count = 12000 }) {
   scene.add(mesh);
   return {
     mesh,
-    update(rain) { mesh.visible = rain > 0.01; },
+    /** share: the fraction of streaks drawn (fewer from the driver's seat, where the glass carries the rain). */
+    update(rain, share = 1) {
+      mesh.visible = rain > 0.01;
+      mesh.geometry.setDrawRange(0, Math.round(count * share) * 6);
+    },
   };
 }

@@ -1,4 +1,5 @@
 // Measures frame rate at a given resolution in director mode. node tools/perf.mjs [w] [h] [seconds]
+// Env: Q (query, e.g. q=ultra&weather=rain&time=0.85), SHOT (hold one camera, e.g. cockpit), S (start there).
 import { chromium } from 'playwright';
 const [w = 2560, h = 1440, secs = 12] = process.argv.slice(2).map(Number);
 const headed = process.env.HEADED === '1';
@@ -7,13 +8,17 @@ const p = await b.newPage({ viewport: { width: w, height: h }, deviceScaleFactor
 await p.goto('http://localhost:5199/?hud=0&perf=1&' + (process.env.Q || 'q=high'));
 await p.waitForFunction(() => !!window.__city, null, { timeout: 30000 });
 await p.evaluate(() => window.__city.ready);
-await p.evaluate(() => window.__city.setDirector(true));
+// SHOT=cockpit holds one camera instead of letting the director cut between them
+if (process.env.SHOT) {
+  await p.evaluate(([shot, s]) => window.__city.compose({ shot, at: 0.5, s }), [process.env.SHOT, process.env.S ? Number(process.env.S) : null]);
+  await p.evaluate(() => window.__city.resume());
+} else await p.evaluate(() => window.__city.setDirector(true));
 const samples = [];
 for (let i = 0; i < secs; i++) {
   await p.waitForTimeout(1000);
-  samples.push(await p.evaluate(() => ({ ...window.__city.stats(), shot: window.__city.info().shot })));
+  samples.push(await p.evaluate(() => ({ ...window.__city.stats(), shot: window.__city.info().shot, s: Math.round(window.__city.info().s) })));
 }
-console.log(samples.map((s) => `${s.fps}fps ${s.shot} dc=${s.drawCalls} tri=${(s.triangles / 1e6).toFixed(2)}M`).join('\n'));
+console.log(samples.map((s) => `${s.fps}fps ${s.shot} s=${s.s} dc=${s.drawCalls} tri=${(s.triangles / 1e6).toFixed(2)}M`).join('\n'));
 const f = samples.map((s) => s.fps).sort((a, b) => a - b);
 console.log(`${w}x${h}: median ${f[Math.floor(f.length / 2)]} fps, min ${f[0]}`);
 await b.close();

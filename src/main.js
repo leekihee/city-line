@@ -15,6 +15,7 @@ import { START_Z } from './world/config.js';
 import { createCity } from './city/index.js';
 import { createTraffic } from './vehicles/traffic.js';
 import { createPeople } from './people/people.js';
+import { createMirrors } from './vehicles/mirrors.js';
 import { createDirector, SHOTS } from './camera/director.js';
 import { createAudio } from './audio/audio.js';
 import { createHud } from './ui/hud.js';
@@ -86,6 +87,8 @@ async function boot() {
   const origin = createOrigin();
   const city = createCity({ scene, origin, world, atmosphere, textures, quality });
   const traffic = createTraffic({ scene, world, origin, atmosphere, density: quality.traffic });
+  const mirrors = createMirrors({ renderer, scene, mrt: post.scenePass.getMRT() });
+  traffic.hero.add(mirrors.group);
   const people = createPeople({ scene, world, origin, atmosphere, density: quality.people });
   const director = createDirector({ camera, world });
   const rain = createRain({ scene, atmosphere, count: quality.rain });
@@ -127,6 +130,7 @@ async function boot() {
     let camTrue = director.frame(h, dt, origin.z);
     if (state.orbit) camTrue = orbitCamera(h, state.orbit);
     traffic.setCabin(director.id === 'cockpit');
+    post.holdAO(director.id === 'cockpit');
     if (Math.abs(camera.fov - state.lastFov) > 0.05) { lighting.cameraChanged(); state.lastFov = camera.fov; }
 
     city.setFocus(z);
@@ -135,7 +139,7 @@ async function boot() {
 
     tod.update(dt);
     weather.update(dt, tod.t);
-    rain.update(weather.rain);
+    rain.update(weather.rain, director.id === 'cockpit' ? 0.5 : 1);
     post.setWet(weather.wet);
     if (Math.abs(weather.rain - state.envRain) > 0.06) { state.envDirty = true; state.envRain = weather.rain; }
     // After night has held a while, fade through black into a new golden hour.
@@ -157,6 +161,7 @@ async function boot() {
 
   function render() {
     lighting.beforeRender();
+    mirrors.render(director.id === 'cockpit' && params.get('mirrors') !== '0');
     post.render();
   }
 

@@ -2,7 +2,7 @@
 // front, and is recycled from one end of the stretch around the hero to the other, so the road never
 // empties. The hero's own lane is kept clear ahead.
 import * as THREE from 'three/webgpu';
-import { buildVehicle, buildInterior, wheelGeometry, vehicleMaterial, BODY } from './carmodel.js';
+import { buildVehicle, buildInterior, wheelGeometry, vehicleMaterial, interiorMaterial, BODY } from './carmodel.js';
 import { laneU, LANES } from '../world/config.js';
 import { Rng } from '../core/rng.js';
 import { lin, clamp } from '../core/math.js';
@@ -44,7 +44,7 @@ export function createTraffic({ scene, world, origin, atmosphere, density = 1 })
   heroBody.castShadow = true;
   heroBody.receiveShadow = true;
   hero.add(heroBody);
-  const cabin = new THREE.Mesh(buildInterior('sedan'), heroMat);
+  const cabin = new THREE.Mesh(buildInterior('sedan'), interiorMaterial({ atmosphere }));
   cabin.visible = false;
   hero.add(cabin);
   const screen = createWindscreen({ atmosphere });
