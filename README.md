@@ -45,8 +45,8 @@ Press **Q** or use the gear button to pick a preset; the choice is remembered in
 
 | Preset | Resolution cap | AA | Ambient occlusion | Wet reflections | Shadow map | View distance | M4, 2560×1440: day / rainy night |
 |---|---|---|---|---|---|---|---|
-| Low | 1080p | off | off | lamp streaks | 1024 | 1.3 km | ~181 / ~180 fps |
-| Medium | 1440p | MSAA 4× | off | lamp streaks | 2048 | 1.7 km | ~102 / ~102 fps |
+| Low | 1080p | off | off | lamp streaks | 1024 | 1.3 km | ~188 / ~186 fps |
+| Medium | 1440p | MSAA 4× | off | lamp streaks | 2048 | 1.7 km | ~108 / ~104 fps |
 | High | 1440p | MSAA 4× | GTAO ½ res | + screen-space | 4096 | 2.2 km | ~79 / ~72 fps |
 | Ultra | 1440p | MSAA 4× | GTAO ½ res | + screen-space | 4096 | 2.6 km, more traffic and people | ~75 / ~67 fps |
 | Auto (default) | starts at High, lowers resolution then AO if it can't hold 60 fps |
@@ -62,7 +62,8 @@ URL options: `q=low|medium|high|ultra|auto`, `weather=auto|clear|rain`, `directo
 
 `node tools/shot.mjs <url> <dir> shot:time:s[:yaw,dist,height,look,fov] ...` takes screenshots of composed shots
 (the optional last part looks at the hero car from a fixed angle),
-`node tools/sheet.mjs <dir>` tiles them, `Q=q=ultra node tools/perf.mjs 2560 1440 12` measures frame rate and
+`node tools/sheet.mjs <dir>` tiles them, `Q=q=ultra node tools/perf.mjs 2560 1440 12` measures frame rate (`BASE=http://localhost:5201/` points it at
+another server, e.g. an older commit run from a worktree) and
 `sh tools/perf-all.sh` measures every preset.
 
 ## Credits

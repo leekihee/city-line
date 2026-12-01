@@ -1,11 +1,11 @@
 // Measures frame rate at a given resolution in director mode. node tools/perf.mjs [w] [h] [seconds]
-// Env: Q (query, e.g. q=ultra&weather=rain&time=0.85), SHOT (hold one camera, e.g. cockpit), S (start there).
+// Env: BASE (server, default http://localhost:5199/), Q (query, e.g. q=ultra&weather=rain&time=0.85), SHOT (hold one camera, e.g. cockpit), S (start there).
 import { chromium } from 'playwright';
 const [w = 2560, h = 1440, secs = 12] = process.argv.slice(2).map(Number);
 const headed = process.env.HEADED === '1';
 const b = await chromium.launch({ channel: 'chrome', headless: !headed, args: ['--enable-unsafe-webgpu', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-frame-rate-limit', '--disable-gpu-vsync'] });
 const p = await b.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
-await p.goto('http://localhost:5199/?hud=0&perf=1&' + (process.env.Q || 'q=high'));
+await p.goto((process.env.BASE || 'http://localhost:5199/') + '?hud=0&perf=1&' + (process.env.Q || 'q=high'));
 await p.waitForFunction(() => !!window.__city, null, { timeout: 30000 });
 await p.evaluate(() => window.__city.ready);
 // SHOT=cockpit holds one camera instead of letting the director cut between them

@@ -16,8 +16,10 @@ const SKIN = 0, HAIR = 1, TOP = 2, LOW = 3, SHOE = 4, BRELLA = 5, BAGC = 6;
 const HIP = 0.9, SHOULDER = 1.42, KNEE = 0.49, ELBOW = SHOULDER - 0.28;
 const HEAD = { y: 1.64, z: 0.005, rx: 0.0966, ry: 0.1155, rz: 0.105 };
 
-/** A person 1.72 m tall standing at the origin facing +Z; +X is their left. */
-function personGeometry() {
+/** A person 1.72 m tall standing at the origin facing +Z; +X is their left. With `fine` off, the version for
+ *  people further off: fewer sides and no ears, jaw or nose (the face is painted on either way). */
+function personGeometry(fine = true) {
+  const n = (hi, lo) => (fine ? hi : lo);
   const B = new GeoBuilder({ aLimb: 1, aWear: 1 });
   const M = new THREE.Matrix4();
   const put = (geo, m, limb, wear) => B.geometry(geo, m, { aLimb: limb, aWear: wear });
@@ -25,27 +27,28 @@ function personGeometry() {
     const leg = sx > 0 ? LIMB.LEG_L : LIMB.LEG_R;
     // thigh and shin as one tapered column, a shoe at the foot
     // (two segments: the middle ring is the knee, where the shin bends)
-    put(new THREE.CylinderGeometry(0.075, 0.052, HIP - 0.08, 8, 2), M.makeTranslation(sx * 0.095, 0.08 + (HIP - 0.08) / 2, 0), leg, LOW);
-    put(new THREE.CapsuleGeometry(0.045, 0.16, 2, 6).rotateX(Math.PI / 2).scale(1.05, 0.85, 1), M.makeTranslation(sx * 0.095, 0.045, 0.045), leg, SHOE);
+    put(new THREE.CylinderGeometry(0.075, 0.052, HIP - 0.08, n(8, 6), n(2, 1)), M.makeTranslation(sx * 0.095, 0.08 + (HIP - 0.08) / 2, 0), leg, LOW);
+    put(fine ? new THREE.CapsuleGeometry(0.045, 0.16, 2, 6).rotateX(Math.PI / 2).scale(1.05, 0.85, 1) : new THREE.BoxGeometry(0.095, 0.08, 0.25),
+      M.makeTranslation(sx * 0.095, fine ? 0.045 : 0.04, 0.045), leg, SHOE);
     // arm in its sleeve, the hand below
     const arm = sx > 0 ? LIMB.ARM_L : LIMB.ARM_R;
-    put(new THREE.CylinderGeometry(0.052, 0.04, 0.56, 7, 2), M.makeTranslation(sx * 0.212, SHOULDER - 0.28, 0), arm, TOP);
-    put(new THREE.SphereGeometry(0.062, 8, 6), M.makeTranslation(sx * 0.2, SHOULDER - 0.02, 0), arm, TOP);
-    put(new THREE.SphereGeometry(0.042, 6, 4).scale(0.75, 1.35, 0.95), M.makeTranslation(sx * 0.212, SHOULDER - 0.61, 0.005), arm, SKIN);
+    put(new THREE.CylinderGeometry(0.052, 0.04, 0.56, n(7, 5), n(2, 1)), M.makeTranslation(sx * 0.212, SHOULDER - 0.28, 0), arm, TOP);
+    put(new THREE.SphereGeometry(0.062, n(8, 5), n(6, 3)), M.makeTranslation(sx * 0.2, SHOULDER - 0.02, 0), arm, TOP);
+    put(new THREE.SphereGeometry(0.042, n(6, 4), n(4, 2)).scale(0.75, 1.35, 0.95), M.makeTranslation(sx * 0.212, SHOULDER - 0.61, 0.005), arm, SKIN);
     // ears
-    put(new THREE.SphereGeometry(0.026, 5, 3).scale(0.45, 1, 0.75), M.makeTranslation(sx * 0.093, HEAD.y - 0.005, -0.005), LIMB.BODY, SKIN);
+    if (fine) put(new THREE.SphereGeometry(0.026, 5, 3).scale(0.45, 1, 0.75), M.makeTranslation(sx * 0.093, HEAD.y - 0.005, -0.005), LIMB.BODY, SKIN);
   }
   // hips, torso (a little wider at the shoulders), neck, head and a cap of hair
-  put(new THREE.CylinderGeometry(0.17, 0.16, 0.2, 10, 1).scale(1, 1, 0.68), M.makeTranslation(0, HIP + 0.02, 0), LIMB.BODY, LOW);
-  put(new THREE.CylinderGeometry(0.2, 0.165, 0.52, 10, 1).scale(1, 1, 0.62), M.makeTranslation(0, HIP + 0.36, 0), LIMB.BODY, TOP);
-  put(new THREE.SphereGeometry(0.2, 10, 4, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.35, 0.62), M.makeTranslation(0, HIP + 0.62, 0), LIMB.BODY, TOP);
-  put(new THREE.CylinderGeometry(0.05, 0.055, 0.1, 6), M.makeTranslation(0, 1.53, 0), LIMB.BODY, SKIN);
-  put(new THREE.SphereGeometry(0.105, 12, 8).scale(0.92, 1.1, 1), M.makeTranslation(0, HEAD.y, HEAD.z), LIMB.BODY, SKIN);
+  put(new THREE.CylinderGeometry(0.17, 0.16, 0.2, n(10, 8), 1).scale(1, 1, 0.68), M.makeTranslation(0, HIP + 0.02, 0), LIMB.BODY, LOW);
+  put(new THREE.CylinderGeometry(0.2, 0.165, 0.52, n(10, 8), 1).scale(1, 1, 0.62), M.makeTranslation(0, HIP + 0.36, 0), LIMB.BODY, TOP);
+  put(new THREE.SphereGeometry(0.2, n(10, 8), n(4, 2), 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.35, 0.62), M.makeTranslation(0, HIP + 0.62, 0), LIMB.BODY, TOP);
+  put(new THREE.CylinderGeometry(0.05, 0.055, 0.1, n(6, 4)), M.makeTranslation(0, 1.53, 0), LIMB.BODY, SKIN);
+  put(new THREE.SphereGeometry(0.105, n(12, 8), n(8, 5)).scale(0.92, 1.1, 1), M.makeTranslation(0, HEAD.y, HEAD.z), LIMB.BODY, SKIN);
   // a jaw a little narrower than the skull, and a nose
-  put(new THREE.SphereGeometry(0.075, 8, 4, 0, Math.PI * 2, Math.PI * 0.3, Math.PI * 0.7).scale(1, 0.75, 1.05), M.makeTranslation(0, HEAD.y - 0.055, 0.022), LIMB.BODY, SKIN);
-  put(new THREE.ConeGeometry(0.017, 0.04, 4).rotateY(Math.PI / 4).scale(1, 1, 0.9).rotateX(-0.25), M.makeTranslation(0, HEAD.y - 0.012, HEAD.z + 0.1), LIMB.BODY, SKIN);
+  if (fine) put(new THREE.SphereGeometry(0.075, 8, 4, 0, Math.PI * 2, Math.PI * 0.3, Math.PI * 0.7).scale(1, 0.75, 1.05), M.makeTranslation(0, HEAD.y - 0.055, 0.022), LIMB.BODY, SKIN);
+  if (fine) put(new THREE.ConeGeometry(0.017, 0.04, 4).rotateY(Math.PI / 4).scale(1, 1, 0.9).rotateX(-0.25), M.makeTranslation(0, HEAD.y - 0.012, HEAD.z + 0.1), LIMB.BODY, SKIN);
   // hair: a cap that comes low at the back and sides but stops at a hairline over the forehead
-  const cap = new THREE.SphereGeometry(0.112, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.6);
+  const cap = new THREE.SphereGeometry(0.112, n(12, 8), n(6, 4), 0, Math.PI * 2, 0, Math.PI * 0.6);
   const cp = cap.attributes.position;
   for (let i = 0; i < cp.count; i++) {
     const v = new THREE.Vector3(cp.getX(i), cp.getY(i), cp.getZ(i)).normalize();
@@ -59,8 +62,8 @@ function personGeometry() {
   cap.computeVertexNormals();
   put(cap.scale(0.95, 1.08, 1.02), M.makeTranslation(0, 1.655, -0.012), LIMB.BODY, HAIR);
   // a long coat's skirt down to the knee, and long hair down the back (each shown for some)
-  put(new THREE.CylinderGeometry(0.175, 0.24, 0.5, 10, 1, true).scale(1, 1, 0.72), M.makeTranslation(0, HIP - 0.22, 0), LIMB.COAT, TOP);
-  put(new THREE.SphereGeometry(0.11, 8, 6).scale(0.95, 1.9, 0.55), M.makeTranslation(0, 1.5, -0.075), LIMB.LONGHAIR, HAIR);
+  put(new THREE.CylinderGeometry(0.175, 0.24, 0.5, n(10, 8), 1, true).scale(1, 1, 0.72), M.makeTranslation(0, HIP - 0.22, 0), LIMB.COAT, TOP);
+  put(new THREE.SphereGeometry(0.11, n(8, 5), n(6, 4)).scale(0.95, 1.9, 0.55), M.makeTranslation(0, 1.5, -0.075), LIMB.LONGHAIR, HAIR);
   // a backpack or shoulder bag (shown for some)
   put(new THREE.BoxGeometry(0.28, 0.36, 0.13), M.makeTranslation(0, HIP + 0.38, -0.17), LIMB.BAG, BAGC);
   // umbrella: shaft from the raised right hand, an eight-panel canopy
@@ -88,25 +91,28 @@ const pickW = (r, list) => {
   return list[0][0];
 };
 
-export function createPeople({ scene, world, origin, atmosphere, density = 1 }) {
+export function createPeople({ scene, world, origin, atmosphere, camera, density = 1 }) {
   const { road, layout } = world;
   const u = atmosphere.uniforms;
   const count = Math.round(300 * density);
-  const base = personGeometry();
-  const geo = new THREE.InstancedBufferGeometry();
-  for (const k of ['position', 'normal', 'aLimb', 'aWear']) geo.setAttribute(k, base.getAttribute(k));
-  geo.setIndex(base.index);
-  const iPos = new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4);
-  const iWalk = new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4);
-  const iTop = new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4);
-  const iLow = new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4);
-  for (const a of [iPos, iWalk, iTop, iLow]) a.setUsage(THREE.DynamicDrawUsage);
-  geo.setAttribute('iPos', iPos);
-  geo.setAttribute('iWalk', iWalk);
-  geo.setAttribute('iTop', iTop);
-  geo.setAttribute('iLow', iLow);
-  geo.instanceCount = 0;
-  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
+  // Two crowds sharing one material: the full body for those near the camera, a lighter one beyond. Far
+  // off a person is a few pixels tall, and 1,250 triangles squeezed into those pixels shade very slowly.
+  function crowdGeometry(fine) {
+    const base = personGeometry(fine);
+    const geo = new THREE.InstancedBufferGeometry();
+    for (const k of ['position', 'normal', 'aLimb', 'aWear']) geo.setAttribute(k, base.getAttribute(k));
+    geo.setIndex(base.index);
+    const attrs = ['iPos', 'iWalk', 'iTop', 'iLow'].map((k) => {
+      const a = new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4);
+      a.setUsage(THREE.DynamicDrawUsage);
+      geo.setAttribute(k, a);
+      return a;
+    });
+    geo.instanceCount = 0;
+    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
+    return { geo, attrs, n: 0 };
+  }
+  const crowds = [crowdGeometry(true), crowdGeometry(false)];
 
   // ---- material: limbs swung in the vertex stage
   const walkT = uniform(0);
@@ -186,11 +192,16 @@ export function createPeople({ scene, world, origin, atmosphere, density = 1 }) 
   // the street light that falls on them after dark (the lamps are painted on the ground, not real lights)
   m.emissiveNode = shaded.mul(C(0xffc890)).mul(u.lamps.mul(0.22)).add(select(isW(BRELLA), col.mul(u.lamps.mul(0.15)), vec3(0)));
 
-  const mesh = new THREE.Mesh(geo, m);
-  mesh.frustumCulled = false;
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
+  const mesh = new THREE.Group();
   mesh.name = 'people';
+  for (const [i, c] of crowds.entries()) {
+    const part = new THREE.Mesh(c.geo, m);
+    part.frustumCulled = false;
+    part.castShadow = true;
+    part.receiveShadow = true;
+    part.name = i === 0 ? 'people-near' : 'people-far';
+    mesh.add(part);
+  }
   scene.add(mesh);
 
   // ---- the walkers
@@ -234,7 +245,11 @@ export function createPeople({ scene, world, origin, atmosphere, density = 1 }) 
     update(dt, sHero) {
       walkT.value += dt;
       const raining = u.rain.value > 0.25;
-      let n = 0;
+      // full detail while a person stands over ~100 px tall on a 1440p screen: ~30 m at a 40° lens
+      const near = 30 * Math.tan(THREE.MathUtils.degToRad(20)) / Math.tan(THREE.MathUtils.degToRad((camera?.fov ?? 40) / 2));
+      const near2 = near * near;
+      const cx = camera ? camera.position.x : 0, cz = camera ? camera.position.z : 0;
+      for (const c of crowds) c.n = 0;
       for (const p of people) {
         p.s += p.speed * p.dir * dt;
         const rel = p.s - sHero;
@@ -247,14 +262,18 @@ export function createPeople({ scene, world, origin, atmosphere, density = 1 }) 
         // facing: along the pavement for walkers; idlers face the shops or wherever they chose
         let heading = fr.heading + (p.dir < 0 ? Math.PI : 0);
         if (p.idle) heading = fr.heading + p.side * p.heading0;
+        const dx = pt.x - cx, dz = pt.z - origin.z - cz;
+        const c = !camera || dx * dx + dz * dz < near2 ? crowds[0] : crowds[1];
+        const [iPos, iWalk, iTop, iLow] = c.attrs, n = c.n++;
         iPos.setXYZW(n, pt.x, KERB_H, pt.z - origin.z, heading);
         iWalk.setXYZW(n, p.phase, p.speed * 4.3 / p.scale, p.scale, raining && p.carries ? p.brella : 0);
         iTop.setXYZW(n, p.top[0], p.top[1], p.top[2], p.bag);
         iLow.setXYZW(n, p.low[0], p.low[1], p.low[2], p.tone);
-        n++;
       }
-      geo.instanceCount = n;
-      for (const a of [iPos, iWalk, iTop, iLow]) a.needsUpdate = true;
+      for (const c of crowds) {
+        c.geo.instanceCount = c.n;
+        for (const a of c.attrs) { a.needsUpdate = true; a.clearUpdateRanges(); a.addUpdateRange(0, c.n * 4); }
+      }
     },
   };
 }

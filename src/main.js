@@ -89,7 +89,7 @@ async function boot() {
   const traffic = createTraffic({ scene, world, origin, atmosphere, density: quality.traffic });
   const mirrors = createMirrors({ renderer, scene, mrt: post.scenePass.getMRT() });
   traffic.hero.add(mirrors.group);
-  const people = createPeople({ scene, world, origin, atmosphere, density: quality.people });
+  const people = createPeople({ scene, world, origin, atmosphere, camera, density: quality.people });
   const director = createDirector({ camera, world });
   const rain = createRain({ scene, atmosphere, count: quality.rain });
   city.materials.ssrOn.value = post.ssrOn ? 1 : 0;
