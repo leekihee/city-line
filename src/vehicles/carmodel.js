@@ -248,12 +248,13 @@ export function buildVehicle(kind, { hero = false, wheels = true } = {}) {
   for (const sx of [-1, 1]) {
     // mirrors on short arms at the base of the A-pillar: a body-colour shell, a dark glass face
     const mz = c.wsBase - 0.32, my = lofted.belt(mz) + 0.13;
-    const shell = new THREE.SphereGeometry(1, 12, 8).scale(0.09, 0.065, 0.12);
-    B.geometry(shell, M.makeTranslation(sx * (lofted.width(mz) + 0.1), my, mz + off), { aPart: PART.PAINT });
-    box(B, sx * (lofted.width(mz) + 0.1), my, mz - 0.1 + off, 0.15, 0.1, 0.012, PART.GLASS);
+    // the shell is a half-egg domed forward; the glass closes its open back, so nothing pokes through
+    const shell = new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(Math.PI / 2).scale(0.095, 0.065, 0.11);
+    B.geometry(shell, M.makeTranslation(sx * (lofted.width(mz) + 0.1), my, mz - 0.07 + off), { aPart: PART.PAINT });
+    box(B, sx * (lofted.width(mz) + 0.1), my, mz - 0.074 + off, 0.172, 0.112, 0.008, PART.CHROME);
     box(B, sx * (lofted.width(mz) + 0.02), my - 0.04, mz + 0.02 + off, 0.1, 0.03, 0.06, PART.BLACK);
     // a side repeater lamp in the mirror
-    box(B, sx * (lofted.width(mz) + 0.17), my - 0.03, mz + 0.03 + off, 0.03, 0.015, 0.08, PART.DRL);
+    box(B, sx * (lofted.width(mz) + 0.165), my - 0.035, mz - 0.03 + off, 0.03, 0.015, 0.06, PART.DRL);
     // door handles, flush
     if (kind !== 'truck') for (const dz of kind === 'van' ? [0.9, -0.9] : [0.55, -0.55]) box(B, sx * (lofted.width(dz) + 0.004), lofted.belt(dz) - 0.12, dz, 0.018, 0.022, 0.16, PART.CHROME);
     // wipers parked along the base of the windscreen
@@ -353,22 +354,98 @@ export function buildInterior(kind = 'sedan') {
     box(B, sx * 0.4, 1.28, -0.66, 0.26, 0.18, 0.1, PART.INTERIOR);    // head restraints
     // rear-view mirror
   }
-  box(B, 0, spec.cabin.roof - 0.12, spec.cabin.roofEnd + 0.08, 0.2, 0.055, 0.025, PART.BLACK);
+  // rear-view mirror: a rounded housing on a stem from the roof, its glass turned a little towards the driver
+  {
+    const at = new THREE.Matrix4().compose(new THREE.Vector3(0, spec.cabin.roof - 0.13, spec.cabin.roofEnd + 0.06),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(0.12, -0.22, 0)), new THREE.Vector3(1, 1, 1));
+    const housing = new THREE.CapsuleGeometry(0.034, 0.17, 4, 12).rotateZ(Math.PI / 2).scale(1, 1, 0.62);
+    B.geometry(housing, at, { aPart: PART.BLACK });
+    B.geometry(new THREE.BoxGeometry(0.215, 0.05, 0.004).translate(0, 0, -0.021), at, { aPart: PART.CHROME });
+    B.geometry(new THREE.CylinderGeometry(0.011, 0.014, 0.08, 8).translate(0, 0.07, 0.012), at, { aPart: PART.BLACK });
+  }
   // pillars: A from the cowl up to the front of the roof, B between the doors, C down to the boot
   const c = spec.cabin;
-  const beam = (x0, y0, z0, x1, y1, z1, w, d) => {
-    const a = new THREE.Vector3(x0, y0, z0), b = new THREE.Vector3(x1, y1, z1);
-    const len = a.distanceTo(b);
-    const geo = new THREE.BoxGeometry(w, len, d);
-    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
-    B.geometry(geo, new THREE.Matrix4().compose(a.clone().add(b).multiplyScalar(0.5), q, new THREE.Vector3(1, 1, 1)), { aPart: PART.LINER });
+  // Pillars are swept along a path with a rounded trim section that faces the cabin (flat against the
+  // glass behind), tapering from base to top, so from the seat they read as moulded trim, not beams.
+  const sweep = (path, inward, w0, w1, d0, d1) => {
+    const SEG = 12, pos = [], idx = [];
+    const T = new THREE.Vector3(), In = new THREE.Vector3(), S = new THREE.Vector3();
+    for (let i = 0; i < path.length; i++) {
+      const a = path[Math.max(0, i - 1)], b = path[Math.min(path.length - 1, i + 1)];
+      T.subVectors(b, a).normalize();
+      In.copy(inward(path[i], i / (path.length - 1)));
+      In.addScaledVector(T, -In.dot(T)).normalize();
+      S.crossVectors(T, In).normalize();
+      const f = i / (path.length - 1);
+      const w = lerp(w0, w1, f) / 2, d = lerp(d0, d1, f);
+      for (let k = 0; k < SEG; k++) {
+        const th = (k / SEG) * Math.PI * 2;
+        const c = Math.cos(th), sn = Math.sin(th);
+        // the front half a soft rounded bulge, the back half nearly flat against the shell
+        const depth = sn > 0 ? Math.pow(sn, 0.7) * d : sn * 0.012;
+        const across = Math.sign(c) * Math.pow(Math.abs(c), 0.8) * w;
+        pos.push(path[i].x + S.x * across + In.x * depth, path[i].y + S.y * across + In.y * depth, path[i].z + S.z * across + In.z * depth);
+      }
+    }
+    for (let i = 0; i < path.length - 1; i++) for (let k = 0; k < SEG; k++) {
+      const a = i * SEG + k, b2 = i * SEG + ((k + 1) % SEG), c2 = a + SEG, d2 = b2 + SEG;
+      idx.push(a, d2, b2, a, c2, d2);
+    }
+    const g2 = new THREE.BufferGeometry();
+    g2.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g2.setIndex(idx);
+    g2.computeVertexNormals();
+    // keep the winding facing out of the tube whichever way the frame turned
+    const n = g2.attributes.normal, p0 = new THREE.Vector3(pos[0], pos[1], pos[2]);
+    const mid = path[0];
+    if (n.count && new THREE.Vector3(n.getX(0), n.getY(0), n.getZ(0)).dot(p0.sub(mid)) < 0) {
+      for (let t = 0; t < idx.length; t += 3) { const q = idx[t + 1]; idx[t + 1] = idx[t + 2]; idx[t + 2] = q; }
+      g2.setIndex(idx);
+      g2.computeVertexNormals();
+    }
+    B.geometry(g2, M.identity(), { aPart: PART.LINER });
+  };
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  // the line where the windscreen meets the side glass on the shell, pulled just inside the trim
+  const edge = (z, sx) => {
+    const bt = lofted.belt(z);
+    const y = lofted.roofAt(z, bt) - 0.035;
+    return V(sx * lofted.width(z) * (spec.tumble ?? 0.73) * 0.985 - sx * 0.025, y - 0.02, z * 0.99);
   };
   for (const sx of [-1, 1]) {
-    const wb = lofted.width(c.wsBase - 0.05) * 0.88, wr = lofted.width(c.roofEnd) * 0.74;
-    beam(sx * wb, lofted.belt(c.wsBase) + 0.02, c.wsBase - 0.05, sx * wr, c.roof - 0.05, c.roofEnd + 0.02, 0.07, 0.11);
-    beam(sx * lofted.width(-0.2) * 0.84, lofted.belt(-0.2), -0.2, sx * lofted.width(-0.2) * 0.73, c.roof - 0.05, -0.25, 0.06, 0.16);
-    beam(sx * lofted.width(c.rearBase) * 0.86, lofted.belt(c.rearBase) + 0.02, c.rearBase + 0.05, sx * lofted.width(c.roofStart) * 0.74, c.roof - 0.05, c.roofStart, 0.06, 0.3);
+    // A: follows the curve of the screen from the dash to the roof
+    const pathA = [];
+    const z0 = c.wsBase - 0.06, z1 = c.roofEnd - 0.03;
+    for (let i = 0; i <= 14; i++) {
+      const z = lerp(z0, z1, i / 14);
+      const e = edge(Math.max(z, c.roofEnd + 0.005), sx);
+      if (z < c.roofEnd) e.z = z * 0.99;
+      pathA.push(e);
+    }
+    // its base drops into the dash top
+    pathA.unshift(V(pathA[0].x - sx * 0.01, pathA[0].y - 0.08, pathA[0].z + 0.03));
+    sweep(pathA, () => V(-sx, -0.55, -0.25), 0.085, 0.065, 0.045, 0.035);
+    // a little triangular cover where the pillar meets the dash (the tweeter)
+    const tb = pathA[1];
+    const tri = new THREE.CylinderGeometry(0.06, 0.06, 0.03, 3).rotateZ(Math.PI / 2).scale(1, 0.75, 1.4);
+    B.geometry(tri, M.makeTranslation(tb.x - sx * 0.06, tb.y - 0.02, tb.z - 0.1), { aPart: PART.INTERIOR });
+    // B: between the doors, a broad pillar with a seat-belt anchor
+    const bz = -0.22;
+    const bBot = V(sx * lofted.width(bz) * 0.86, lofted.belt(bz) - 0.02, bz), bTop = V(sx * lofted.width(bz) * 0.72, c.roof - 0.06, bz - 0.04);
+    sweep([bBot, bBot.clone().lerp(bTop, 0.5).add(V(sx * 0.01, 0, 0)), bTop], () => V(-sx, 0, 0), 0.17, 0.13, 0.05, 0.04);
+    box(B, bTop.x * 0.97 - sx * 0.03, bTop.y - 0.16, bz - 0.04, 0.02, 0.06, 0.05, PART.BLACK);
+    // C: down to the boot, wide and sloping
+    const cBot = V(sx * lofted.width(c.rearBase) * 0.86, lofted.belt(c.rearBase) + 0.02, c.rearBase + 0.06);
+    const cTop = V(sx * lofted.width(c.roofStart) * 0.73, c.roof - 0.06, c.roofStart);
+    sweep([cBot, cBot.clone().lerp(cTop, 0.5).add(V(sx * 0.015, 0.02, 0)), cTop], () => V(-sx, -0.2, 0.3), 0.3, 0.22, 0.06, 0.04);
   }
+  // the header rail across the top of the windscreen
+  const head = [];
+  for (let i = 0; i <= 10; i++) {
+    const e = edge(c.roofEnd + 0.005, 1);
+    head.push(V(lerp(-e.x, e.x, i / 10), c.roof - 0.055 - 0.012 * Math.cos((i / 10 - 0.5) * Math.PI) * -1, (c.roofEnd - 0.02) * 0.99));
+  }
+  sweep(head, () => V(0, -1, -0.4), 0.09, 0.09, 0.03, 0.03);
   return B.build();
 }
 

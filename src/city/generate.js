@@ -343,7 +343,7 @@ export function createGenerator(world, opts = {}) {
       // a point offset from the base: a along the avenue, b across it
       const at = (a, b) => [base[0] + t[0] * a + across[0] * b, 0, base[2] + t[1] * a + across[1] * b];
       const fcFor = (style, floorH, y0, color = col) => (face, i, uv, w) => ({
-        aFacade: [uv[0], uv[1] + y0, w, face === 'top' ? -1 : style],
+        aFacade: [uv[0], uv[1] + y0, w, face === 'top' ? -1 : typeof style === 'function' ? style(face) : style],
         aBld: [bld.seed, floorH, bld.bayW, bld.lit],
         aColor: color,
       });
@@ -586,12 +586,14 @@ export function createGenerator(world, opts = {}) {
       const brand = BRAND.apartmentStart + Math.floor(bld.seed * 997) % APT_BRAND_COUNT;
       const tower = bld.hw > 22 && r.chance(0.3);
       const parts = [];
+      // the gable ends carry no windows: just the stripes, the brand and the number
+      const gable = (ends) => (face) => (ends.includes(face) ? STYLE.BLANK : STYLE.APARTMENT);
       if (tower) {
         // a cross plan: two slabs crossing, a little taller
         const h = Math.round((bld.h * 1.15) / bld.floorH) * bld.floorH;
         const a = Math.min(bld.hw, 13), d = Math.min(bld.hd, 6.5);
-        add(at(0, 0), a, d, h, 0, STYLE.APARTMENT, bld.floorH);
-        add(at(0, 0), d, Math.min(a, bld.hd * 1.7), h, 0, STYLE.APARTMENT, bld.floorH);
+        add(at(0, 0), a, d, h, 0, gable(['front', 'back']), bld.floorH);
+        add(at(0, 0), d, Math.min(a, bld.hd * 1.7), h, 0, gable(['left', 'right']), bld.floorH);
         parts.push({ a0: 0, hw: a, hd: d, top: h, ends: true }, { a0: 0, hw: d, hd: Math.min(a, bld.hd * 1.7), top: h, ends: false, rot: true });
       } else {
         // a slab of two or three sections; the ends often a few floors lower
@@ -601,7 +603,7 @@ export function createGenerator(world, opts = {}) {
           const a0 = -bld.hw + seg * (i + 0.5);
           const drop = i === 0 || i === n - 1 ? r.int(0, 4) : 0;
           const top = Math.max(bld.floorH * 6, bld.h - drop * bld.floorH);
-          add(at(a0, 0), seg / 2 + 0.01, bld.hd, top, 0, STYLE.APARTMENT, bld.floorH);
+          add(at(a0, 0), seg / 2 + 0.01, bld.hd, top, 0, gable(['front', 'back']), bld.floorH);
           parts.push({ a0, hw: seg / 2, hd: bld.hd, top, ends: i === 0 ? -1 : i === n - 1 ? 1 : 0 });
         }
       }

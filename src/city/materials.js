@@ -13,7 +13,7 @@ import {
 } from '../world/config.js';
 import { g } from '../render/globals.js';
 
-export const STYLE = { GLASS: 0, APARTMENT: 1, SHOP: 2, OFFICE: 3, PLAIN: 4, RIBBON: 5, BRICK: 6, PANEL: 7 };
+export const STYLE = { GLASS: 0, APARTMENT: 1, SHOP: 2, OFFICE: 3, PLAIN: 4, RIBBON: 5, BRICK: 6, PANEL: 7, BLANK: 8 };
 export const GROUND = { AVENUE: 0, WALK: 1, KERB: 2, CROSS: 3, PLAZA: 4, LAWN: 5, PARK: 6, CONCRETE: 7, CROSSWALK: 8 };
 export const GLOW = { NONE: 0, LAMP: 1, AVIATION: 2, SIGNAL: 3, SOFT: 4 };
 
@@ -55,14 +55,15 @@ export function createCityMaterials({ atmosphere, textures, ssr = false }) {
     const shopFront = ground.and(isStyle(2).or(isStyle(0)));
     // panel facades: one slot per bay, shifted floor by floor so the openings dance across the wall
     const slotX = hash21(vec2(cell.x.mul(0.71), floor(cell.y.mul(0.5)).add(seed.mul(0.37)))).mul(0.42).add(0.06);
-    const bounds = select(shopFront, vec4(0.04, 0.96, 0.04, 0.78),
+    // BLANK: a windowless end wall (apartment gables), only its precast joints show
+    const bounds = select(isStyle(8), vec4(-1, -1, -1, -1), select(shopFront, vec4(0.04, 0.96, 0.04, 0.78),
       select(isStyle(0), vec4(0.035, 0.965, 0.26, 0.97),
         select(isStyle(1), vec4(0.1, 0.9, 0.36, 0.9),
           select(isStyle(2), vec4(0.14, 0.86, 0.3, 0.84),
             select(isStyle(3), vec4(0.2, 0.8, 0.08, 0.93),
               select(isStyle(5), vec4(0.0, 1.0, 0.4, 0.88),
                 select(isStyle(6), vec4(0.3, 0.7, 0.36, 0.8),
-                  select(isStyle(7), vec4(slotX, slotX.add(0.42), 0.1, 0.94), vec4(0.28, 0.72, 0.36, 0.78)))))))));
+                  select(isStyle(7), vec4(slotX, slotX.add(0.42), 0.1, 0.94), vec4(0.28, 0.72, 0.36, 0.78))))))))));
     const winBox = (x0, x1, y0, y1) => band(f.x, x0, x1, w.x).mul(band(f.y, y0, y1, w.y));
     // an aluminium frame 7 cm wide inside each opening, and the reveal: the top of the opening in shade
     const fx = float(0.07).div(bayW), fy = float(0.07).div(floorH);
@@ -93,7 +94,7 @@ export function createCityMaterials({ atmosphere, textures, ssr = false }) {
     const wallB = select(isStyle(6), select(lintel, C(0xb7afa2), brickWall), wall0);
     // panel and ribbon facades: fine joints at every bay and floor
     const joint = float(1).sub(band(f.x, 0.012, 0.988, w.x).mul(band(f.y, 0.015, 0.985, w.y)));
-    const wallP = select(isStyle(7).or(isStyle(5)), wallB.mul(float(1).sub(joint.mul(0.25))), wallB);
+    const wallP = select(isStyle(7).or(isStyle(5)), wallB.mul(float(1).sub(joint.mul(0.25))), select(isStyle(8), wallB.mul(float(1).sub(joint.mul(0.12))), wallB));
     const wall1 = mix(wallP, wallP.mul(1.18).add(0.03), rail);
     const wall2 = mix(wall1, wall1.mul(1.12), fin);
     // A little darker where the walls meet the pavement.
