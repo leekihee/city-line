@@ -4,7 +4,7 @@
 import * as THREE from 'three/webgpu';
 import {
   pass, uniform, vec4, float, luminance, smoothstep, mix, min, max, mrt, output, normalView, packNormalToRGB,
-  unpackRGBToNormal, sample, vec3, vec2, screenUV, uv, perspectiveDepthToViewZ,
+  unpackRGBToNormal, sample, vec3, vec2, screenUV, uv, perspectiveDepthToViewZ, rtt,
 } from 'three/tsl';
 import { ssr } from 'three/addons/tsl/display/SSRNode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
@@ -51,6 +51,15 @@ export function createPipeline({ renderer, scene, camera, quality }) {
   const depthTex = scenePass.getTextureNode('depth');
   const normalTex = useAO || useSSR ? scenePass.getTextureNode('normal') : null;
   const sceneNormal = normalTex ? sample((uv) => unpackRGBToNormal(normalTex.sample(uv).rgb)) : null;
+  // The occlusion and the reflection march read the depth many times per pixel, and reading the
+  // multisampled scene depth costs them over twice what a plain texture does. They read one plain copy
+  // instead, made once a frame at the finer of their two resolutions (32-bit: far depths crowd near 1;
+  // both effects already snap to the texel centres of the depth they are given).
+  const fxScale = Math.max(quality.ao || 0, quality.ssr || 0);
+  const fxDepth = !(useAO || useSSR) ? depthTex : rtt(depthTex.r, null, null, {
+    type: THREE.FloatType, format: THREE.RedFormat, depthBuffer: false, resolutionScale: fxScale,
+    minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false,
+  });
 
   // Reflections in the wet street and the river: what is on screen, mirrored, blurred by roughness.
   let ssrNode = null;
@@ -61,7 +70,7 @@ export function createPipeline({ renderer, scene, camera, quality }) {
   if (useSSR) {
     // strength in the normal's alpha; puddles (strong) are sharp, merely wet asphalt (weak) blurred
     const k = normalTex.a;
-    ssrNode = ssr(color, depthTex, sceneNormal, { metalnessNode: k, roughnessNode: mix(float(0.26), float(0.11), k.mul(1.6).min(1)), camera, binaryRefine: true });
+    ssrNode = ssr(color, fxDepth, sceneNormal, { metalnessNode: k, roughnessNode: mix(float(0.26), float(0.11), k.mul(1.6).min(1)), camera, binaryRefine: true });
     ssrNode.resolutionScale = quality.ssr;
     ssrNode.quality.value = 0.45;
     ssrNode.maxDistance.value = 45;
@@ -80,7 +89,7 @@ export function createPipeline({ renderer, scene, camera, quality }) {
   }
   let aoNode = null;
   if (useAO) {
-    aoNode = ao(depthTex, sceneNormal, camera);
+    aoNode = ao(fxDepth, sceneNormal, camera);
     aoNode.resolutionScale = quality.ao;
     // 1.6 m (kerbs, wall feet, window reveals, under cars) for anything beyond ~13 m, shrinking nearer the
     // eye: a fixed world radius would span half the screen on a car a few metres away, and cost as much
