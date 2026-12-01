@@ -60,10 +60,13 @@ export function createTraffic({ scene, world, origin, atmosphere, density = 1 })
   // ---- hero
   const heroPaint = uniform(new THREE.Color(...lin(0x8c0f16)));
   const brake = uniform(0);
-  const heroMat = vehicleMaterial({ atmosphere, instanced: false, brake, paintNode: heroPaint, kind: 'sedan' });
+  // ?heroKind=suv (hatch, taxi, van) drives another body, for looking at the models up close
+  const wantKind = new URLSearchParams(location.search).get('heroKind');
+  const heroKind = ['sedan', 'hatch', 'suv', 'taxi', 'van'].includes(wantKind) ? wantKind : 'sedan';
+  const heroMat = vehicleMaterial({ atmosphere, instanced: false, brake, paintNode: heroPaint, kind: heroKind });
   const hero = new THREE.Group();
   hero.name = 'hero';
-  const heroBody = new THREE.Mesh(buildVehicle('sedan', { hero: true, wheels: false }), heroMat);
+  const heroBody = new THREE.Mesh(buildVehicle(heroKind, { hero: true, wheels: false }), heroMat);
   heroBody.castShadow = true;
   heroBody.receiveShadow = true;
   hero.add(heroBody);
@@ -72,9 +75,9 @@ export function createTraffic({ scene, world, origin, atmosphere, density = 1 })
   hero.add(cabin);
   const screen = createWindscreen({ atmosphere });
   hero.add(screen.group);
-  const wheelGeo = wheelGeometry(BODY.sedan.wheelR, 0.235, true);
+  const wheelGeo = wheelGeometry(BODY[heroKind].wheelR, 0.235, true);
   const wheels = [];
-  const B = BODY.sedan;
+  const B = BODY[heroKind];
   for (const z of B.wheelbase) for (const x of [-B.track, B.track]) {
     const w = new THREE.Mesh(wheelGeo, heroMat);
     w.position.set(x, B.wheelR, z);
@@ -281,7 +284,7 @@ export function createTraffic({ scene, world, origin, atmosphere, density = 1 })
     /** The hero's speed after dt: easing toward the cruise the driver set, stopping at red lights. */
     driveHero(dt, sHero, v, cruise) {
       let a = idm(v, cruise);
-      const stop = stopGap(sHero, 1, LENGTH.sedan, v, heroState);
+      const stop = stopGap(sHero, 1, LENGTH[heroKind], v, heroState);
       if (stop !== null) a = Math.min(a, idm(v, cruise, stop, 0));
       a = clamp(a, -8, 2.6);
       if (dt > 0) {
@@ -313,7 +316,7 @@ export function createTraffic({ scene, world, origin, atmosphere, density = 1 })
       const bob = Math.sin(time * 9.1) * 0.004 * Math.min(1, heroSpeed / 10) + Math.sin(time * 2.3) * 0.003;
       hero.position.set(tmp.x, bob, tmp.z - origin.z);
       hero.rotation.set(-heroState.accel * 0.004 || 0, tmp.heading, 0, 'YXZ');
-      spin += (heroSpeed * dt) / BODY.sedan.wheelR;
+      spin += (heroSpeed * dt) / BODY[heroKind].wheelR;
       for (const w of wheels) w.rotation.x = spin;
       beam.intensity = atmosphere.uniforms.lamps.value * 160;
       screen.update(dt, atmosphere.uniforms.rain.value, !!heroState.cabin);

@@ -39,26 +39,29 @@ const SPECS = {
     lamp: { style: 'strip', y: 0.72, h: 0.032, x0: 0.3, x1: 0.88 }, drlBar: 0.79,
     grille: { y0: 0.47, y1: 0.63, hw: 0.48 }, intake: 0.46,
     tail: { style: 'bar', y: 0.9, h: 0.03 }, plateF: 0.53, plateR: 0.62,
+    pillars: { b: [0.02], c: -1.06 },
   },
   hatch: {
     L: 4.2, hw: 0.9, clearance: 0.3, wheelR: 0.325, wheelbase: [-1.27, 1.3], track: 0.78, tumble: 0.75,
     belt: [[-2.1, 0.98], [-1.9, 1.0], [-1.0, 0.99], [0.6, 0.95], [1.4, 0.88], [2.1, 0.7]],
     sill: [[-2.1, 0.38], [-1.9, 0.3], [1.7, 0.3], [2.1, 0.4]],
     width: [[-2.1, 0.84], [-1.9, 0.89], [-1.2, 0.9], [1.4, 0.9], [1.9, 0.86], [2.1, 0.78]],
-    cabin: { rearBase: -2.06, roofStart: -1.75, roofEnd: 0.4, wsBase: 1.28, roof: 1.47 },
+    cabin: { rearBase: -2.08, roofStart: -1.5, roofEnd: 0.32, wsBase: 1.22, roof: 1.47 },
     lamp: { style: 'oval', y: 0.7, h: 0.065, x0: 0.42, x1: 0.8 },
     grille: { y0: 0.42, y1: 0.6, hw: 0.42 }, intake: 0.32,
     tail: { style: 'pair', y: 1.02, h: 0.07, x0: 0.45 }, plateF: 0.36, plateR: 0.72,
+    pillars: { b: [0.02], c: -1.12 },
   },
   suv: {
     L: 4.8, hw: 0.965, clearance: 0.42, wheelR: 0.39, wheelbase: [-1.43, 1.43], track: 0.84, tumble: 0.8, cladding: true, rails: true,
-    belt: [[-2.4, 1.1], [-2.2, 1.16], [-1.0, 1.15], [0.6, 1.12], [1.5, 1.08], [2.2, 1.0], [2.4, 0.86]],
+    belt: [[-2.4, 1.1], [-2.2, 1.15], [-1.0, 1.14], [0.6, 1.11], [1.5, 1.06], [2.15, 0.97], [2.4, 0.8]],
     sill: [[-2.4, 0.5], [-2.2, 0.43], [2.1, 0.43], [2.4, 0.52]],
     width: [[-2.4, 0.88], [-2.2, 0.95], [-1.6, 0.965], [1.6, 0.965], [2.2, 0.93], [2.4, 0.84]],
-    cabin: { rearBase: -2.3, roofStart: -2.05, roofEnd: 0.55, wsBase: 1.45, roof: 1.75 },
-    lamp: { style: 'split', y: 0.93, h: 0.02, x0: 0.36, x1: 0.9, lowY: 0.74, lowH: 0.05 },
-    grille: { y0: 0.56, y1: 0.86, hw: 0.56 }, intake: 0.44,
+    cabin: { rearBase: -2.34, roofStart: -1.86, roofEnd: 0.42, wsBase: 1.36, roof: 1.73 },
+    lamp: { style: 'split', y: 0.9, h: 0.018, x0: 0.36, x1: 0.88, lowY: 0.72, lowH: 0.026 },
+    grille: { y0: 0.54, y1: 0.8, hw: 0.52 }, intake: 0.44,
     tail: { style: 'bar', y: 1.14, h: 0.028 }, plateF: 0.5, plateR: 0.78,
+    pillars: { b: [0.02, -1.0], black: true },
   },
   van: {
     L: 5.15, hw: 0.99, clearance: 0.36, wheelR: 0.36, wheelbase: [-1.6, 1.62], track: 0.86, tumble: 0.88,
@@ -69,6 +72,7 @@ const SPECS = {
     lamp: { style: 'strip', y: 0.9, h: 0.055, x0: 0.45, x1: 0.92 },
     grille: { y0: 0.5, y1: 0.8, hw: 0.62 }, intake: 0.4,
     tail: { style: 'pillar', y: 1.15, h: 0.32, x0: 0.82 }, plateF: 0.46, plateR: 0.66,
+    pillars: { b: [0.15, -1.05], black: true },
   },
   // a cab-over one-tonne truck: this is the cab only, set forward on a chassis with a drop-side bed
   truck: {
@@ -102,7 +106,7 @@ function body(spec, step) {
   const archAt = (z) => {
     let y = 0;
     for (const wz of spec.wheelbase) {
-      const r = spec.wheelR + 0.075, d = z - wz;
+      const r = spec.wheelR + 0.05, d = z - wz;
       if (Math.abs(d) < r) y = Math.max(y, spec.wheelR + Math.sqrt(r * r - d * d) * 0.98);
     }
     return y;
@@ -196,9 +200,9 @@ export function wheelGeometry(r, w, detail = true, caliper = true) {
     // the dark well behind the spokes
     const disc = new THREE.CircleGeometry(rimR * 0.98, detail ? 28 : 14).rotateY(sx * Math.PI / 2);
     B.geometry(disc, M.makeTranslation(sx * w * 0.2, 0, 0), { aPart: PART.BLACK });
-    // rim lip
+    // rim lip, in satin gunmetal (polished chrome caught a low sun as a glowing ring round the tyre)
     const lip = new THREE.TorusGeometry(rimR * 0.97, 0.016, 4, detail ? 32 : 16).rotateY(Math.PI / 2);
-    B.geometry(lip, M.makeTranslation(sx * w * 0.4, 0, 0), { aPart: PART.CHROME });
+    B.geometry(lip, M.makeTranslation(sx * w * 0.4, 0, 0), { aPart: PART.DISC });
     const hub = new THREE.CylinderGeometry(rimR * 0.2, rimR * 0.26, 0.05, 12).rotateZ(Math.PI / 2);
     B.geometry(hub, M.makeTranslation(sx * w * 0.42, 0, 0), { aPart: PART.CHROME });
     if (detail) {
@@ -206,9 +210,10 @@ export function wheelGeometry(r, w, detail = true, caliper = true) {
       const rotor = new THREE.CylinderGeometry(rimR * 0.82, rimR * 0.82, 0.03, 28).rotateZ(Math.PI / 2);
       B.geometry(rotor, M.makeTranslation(sx * w * 0.24, 0, 0), { aPart: PART.DISC });
       if (caliper) {
-        const cal = new THREE.BoxGeometry(0.06, rimR * 0.42, rimR * 0.34);
-        cal.translate(0, rimR * 0.62, 0).rotateX(-0.6);
-        B.geometry(cal, M.makeTranslation(sx * w * 0.29, 0, 0), { aPart: PART.CALIPER });
+        // a compact caliper hugging the disc's edge, rounded so it does not read as a red tile
+        const cal = new THREE.CapsuleGeometry(rimR * 0.1, rimR * 0.22, 3, 8).scale(0.55, 1, 1);
+        cal.translate(0, rimR * 0.66, 0).rotateX(-0.6);
+        B.geometry(cal, M.makeTranslation(sx * w * 0.27, 0, 0), { aPart: PART.CALIPER });
       }
       // ten slim spokes in five pairs, swept a little forward
       for (let k = 0; k < 10; k++) {
@@ -274,7 +279,8 @@ export function buildVehicle(kind, { hero = false, wheels = true } = {}) {
   }
   // underbody, and twin exhaust tips under the rear bumper
   if (kind !== 'truck') {
-    box(B, 0, spec.clearance + 0.06, 0, hw * 1.9, 0.12, spec.L - 1.2, PART.BLACK);
+    // (between the wheels, so it does not show as a black shelf inside the arches)
+    box(B, 0, spec.clearance + 0.06, 0, (spec.track - 0.16) * 2, 0.12, spec.L - 1.2, PART.BLACK);
     for (const sx of kind === 'sedan' || kind === 'suv' ? [-1, 1] : [1]) {
       const pipe = new THREE.CylinderGeometry(0.04, 0.04, 0.16, 10).rotateX(Math.PI / 2);
       B.geometry(pipe, M.makeTranslation(sx * 0.55, spec.clearance + 0.04, -spec.L / 2 + 0.12), { aPart: PART.CHROME });
@@ -566,7 +572,7 @@ export function vehicleMaterial({ atmosphere, instanced, paint = 0x1c2c44, brake
     } else {
       head = band(p.y, L.y - L.h, L.y + L.h).mul(band(ax, L.x0, L.x1));
     }
-    if (L.style === 'split') head = head.add(band(p.y, L.lowY - L.lowH, L.lowY + L.lowH).mul(band(ax, L.x0 + 0.05, L.x1 - 0.08)));
+    if (L.style === 'split') head = head.add(band(p.y, L.lowY - L.lowH, L.lowY + L.lowH).mul(band(ax, L.x0 + 0.16, L.x1 - 0.1)));
     head = head.mul(front);
     // a thin daylight bar across the whole nose
     const drl = spec.drlBar ? band(p.y, spec.drlBar - 0.008, spec.drlBar + 0.008).mul(band(ax, 0, L.x1)).mul(front) : float(0);
@@ -606,7 +612,19 @@ export function vehicleMaterial({ atmosphere, instanced, paint = 0x1c2c44, brake
 
     // decide what each paint pixel really is (ids as in PART)
     const pick = (mask, id, base) => select(onPaint.and(mask.greaterThan(0.5)), float(id), base);
-    part = pick(clad, PART.BLACK, part0);
+    // what faces the road under the sills and inside the wheel arches is black, not paint
+    part = pick(smoothstep(-0.5, -0.6, nl.y), PART.BLACK, part0);
+    part = pick(clad, PART.BLACK, part);
+    // the side glass split into windows: a pillar between the doors, and (on a saloon) a broad C-pillar
+    // in paint behind the rear door
+    const PL = spec.pillars;
+    if (PL) {
+      const sideGlass = abs(part0.sub(1)).lessThan(0.5).and(abs(nl.x).greaterThan(0.45));
+      let pill = float(0);
+      for (const z of PL.b) pill = max(pill, band(p.z, z - 0.045, z + 0.045));
+      if (PL.c !== undefined) pill = max(pill, smoothstep(PL.c + 0.006, PL.c - 0.006, p.z));
+      part = select(sideGlass.and(pill.greaterThan(0.5)), float(PL.black ? PART.BLACK : PART.PAINT), part);
+    }
     part = pick(intake, PART.BLACK, part);
     part = pick(inGrille, PART.BLACK, part);
     part = pick(grilleRim, PART.CHROME, part);
@@ -638,12 +656,12 @@ export function vehicleMaterial({ atmosphere, instanced, paint = 0x1c2c44, brake
                 select(is(8), C(0xe8e8e4),
                   select(is(9), C(0x2a2a29),
                     select(is(10), C(0xe8eef2),
-                      select(is(12), C(0xb3191c),
+                      select(is(12), C(0x7e1517),
                         select(is(13), C(0xa9b0b6),
                           select(is(14), C(0x4a4b4d), C(0x1b1c1f))))))))))))));
-  m.metalnessNode = select(is(0), float(0.55), select(is(1), float(0.2), select(is(3), float(1), select(is(4), float(0.6), select(is(13), float(0.7), select(is(14), float(0.9), float(0)))))));
+  m.metalnessNode = select(is(0), float(0.55), select(is(1), float(0), select(is(3), float(1), select(is(4), float(0.6), select(is(13), float(0.7), select(is(14), float(0.9), float(0)))))));
   m.roughnessNode = select(is(0), float(0.3).sub(u.wet.mul(0.18)), select(is(1), float(0.02), select(is(3), float(0.16), select(is(4), float(0.08), select(is(14), float(0.35), float(0.7))))));
-  m.clearcoatNode = select(is(0).or(is(1)).or(is(4)).or(is(5)), float(1), float(0));
+  m.clearcoatNode = select(is(0).or(is(4)).or(is(5)), float(1), float(0));
   m.clearcoatRoughnessNode = float(0.03);
   // lamps: lenses faintly lit by day, full after dark; brake lights flare; the DRL always on
   const night = u.lamps;
@@ -663,9 +681,13 @@ export function vehicleMaterial({ atmosphere, instanced, paint = 0x1c2c44, brake
   const n = normalWorld;
   const r0 = reflect(view, n);
   const rd = vec3(r0.x, abs(r0.y).mul(0.85).add(0.03), r0.z);
+  // a reflection that points down sees the dark road, not the sky: without this the lower flanks, sills and
+  // arch edges mirrored the bright sky and looked frosted
+  // and down a street of towers, a reflection near the horizontal meets buildings, darker than the open sky
+  const above = smoothstep(-0.08, 0.14, r0.y).mul(mix(float(0.4), float(1), smoothstep(0.05, 0.45, r0.y)));
   const fres = float(0.04).add(float(0.96).mul(pow(float(1).sub(max(dot(view.negate(), n), 0)), 5)));
   const skyR = atmosphere.skyReflect(rd);
-  const mirror = select(is(1), fres.mul(0.9).add(0.06), select(is(0), fres.mul(u.wet.mul(0.25).add(0.55)), select(is(4).or(is(5)), fres.mul(0.6), float(0))));
+  const mirror = select(is(1), fres.mul(0.9).add(0.06), select(is(0), fres.mul(u.wet.mul(0.25).add(0.55)), select(is(4).or(is(5)), fres.mul(0.6), float(0)))).mul(above);
   m.envMapIntensity = 1.4;
   const lit = select(is(4), head, select(is(5), tail, select(is(7), taxi, select(is(10), drl, select(is(8), plate, select(is(11), screen, vec3(0)))))));
   m.emissiveNode = lit.add(skyR.mul(mirror));
