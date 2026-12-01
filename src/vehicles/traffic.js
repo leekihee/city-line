@@ -16,7 +16,7 @@ import { uniform } from 'three/tsl';
 import { createWindscreen } from './windscreen.js';
 
 const KINDS = [['sedan', 5], ['suv', 3], ['hatch', 2], ['taxi', 2], ['van', 1.2], ['truck', 1], ['bus', 0.6]];
-const LENGTH = { sedan: 4.85, suv: 4.75, hatch: 4.15, taxi: 4.85, van: 5.15, truck: 5.1, bus: 11 };
+const LENGTH = { sedan: 4.85, suv: 4.75, hatch: 4.15, taxi: 4.85, van: 5.15, truck: 5.1, bus: 11.2 };
 const PAINTS = [
   [0xe9e9e6, 5], [0x1a1a1c, 4], [0x9a9da0, 4], [0x5a5e63, 3], [0x2b3b55, 1.5], [0x7a1d1d, 1], [0xd8d4c8, 1.5], [0x3c4a3a, 0.5], [0x1f3550, 1],
 ];
@@ -62,7 +62,8 @@ export function createTraffic({ scene, world, origin, atmosphere, density = 1 })
   const brake = uniform(0);
   // ?heroKind=suv (hatch, taxi, van) drives another body, for looking at the models up close
   const wantKind = new URLSearchParams(location.search).get('heroKind');
-  const heroKind = ['sedan', 'hatch', 'suv', 'taxi', 'van'].includes(wantKind) ? wantKind : 'sedan';
+  const heroKind = ['sedan', 'hatch', 'suv', 'taxi', 'van', 'bus'].includes(wantKind) ? wantKind : 'sedan';
+  const heroSpec = BODY[heroKind] ?? null;      // (the bus carries its own wheels)
   const heroMat = vehicleMaterial({ atmosphere, instanced: false, brake, paintNode: heroPaint, kind: heroKind });
   const hero = new THREE.Group();
   hero.name = 'hero';
@@ -75,9 +76,9 @@ export function createTraffic({ scene, world, origin, atmosphere, density = 1 })
   hero.add(cabin);
   const screen = createWindscreen({ atmosphere });
   hero.add(screen.group);
-  const wheelGeo = wheelGeometry(BODY[heroKind].wheelR, 0.235, true);
+  const wheelGeo = wheelGeometry(heroSpec?.wheelR ?? 0.5, 0.235, true);
   const wheels = [];
-  const B = BODY[heroKind];
+  const B = heroSpec ?? { wheelbase: [], track: 0, wheelR: 0.5 };
   for (const z of B.wheelbase) for (const x of [-B.track, B.track]) {
     const w = new THREE.Mesh(wheelGeo, heroMat);
     w.position.set(x, B.wheelR, z);
@@ -316,7 +317,7 @@ export function createTraffic({ scene, world, origin, atmosphere, density = 1 })
       const bob = Math.sin(time * 9.1) * 0.004 * Math.min(1, heroSpeed / 10) + Math.sin(time * 2.3) * 0.003;
       hero.position.set(tmp.x, bob, tmp.z - origin.z);
       hero.rotation.set(-heroState.accel * 0.004 || 0, tmp.heading, 0, 'YXZ');
-      spin += (heroSpeed * dt) / BODY[heroKind].wheelR;
+      spin += (heroSpeed * dt) / B.wheelR;
       for (const w of wheels) w.rotation.x = spin;
       beam.intensity = atmosphere.uniforms.lamps.value * 160;
       screen.update(dt, atmosphere.uniforms.rain.value, !!heroState.cabin);

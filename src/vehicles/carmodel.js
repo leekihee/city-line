@@ -11,7 +11,7 @@ import {
 import { GeoBuilder } from '../city/builder.js';
 import { lin, lerp, smoothstep as ss, clamp } from '../core/math.js';
 
-export const PART = { PAINT: 0, GLASS: 1, BLACK: 2, CHROME: 3, HEAD: 4, TAIL: 5, INTERIOR: 6, TAXI: 7, PLATE: 8, LINER: 9, DRL: 10, SCREEN: 11, CALIPER: 12, BED: 13, DISC: 14 };
+export const PART = { PAINT: 0, GLASS: 1, BLACK: 2, CHROME: 3, HEAD: 4, TAIL: 5, INTERIOR: 6, TAXI: 7, PLATE: 8, LINER: 9, DRL: 10, SCREEN: 11, CALIPER: 12, BED: 13, DISC: 14, WHITE: 15 };
 
 /** Piecewise-smooth curve through [z, value] points (Catmull-Rom on a sorted table). */
 function curve(points) {
@@ -470,69 +470,123 @@ export function buildInterior(kind = 'sedan') {
   return B.build();
 }
 
+// A low-floor city bus, as they run on Korean streets: route colour with a pale roof and skirt, a deep
+// windscreen under an amber LED destination board, "rabbit ear" mirrors, two glass doors on the kerb
+// side, big side windows on slim black pillars, a gas tank pod on the roof and the engine at the back.
+export const BUS = { L: 11.2, W: 2.5, H: 3.12, axles: [-3.55, 3.35], wheelR: 0.5 };
 function buildBus(B) {
-  const L = 11.2, W = 2.5, H = 3.2;
-  // a low-floor city bus: slab sides with a rounded roof edge, a big curved windscreen and a dark glass band
-  const body = loft([
-    { z: -L / 2, yb: 0.36, yt: H - 0.05, hw: W / 2 - 0.05, hwTop: W / 2 - 0.25 },
-    { z: -L / 2 + 0.15, yb: 0.32, yt: H, hw: W / 2, hwTop: W / 2 - 0.12 },
-    { z: L / 2 - 0.35, yb: 0.32, yt: H, hw: W / 2, hwTop: W / 2 - 0.12 },
-    { z: L / 2 - 0.05, yb: 0.36, yt: H - 0.12, hw: W / 2 - 0.04, hwTop: W / 2 - 0.3 },
-  ], 9);
-  B.geometry(body, M.identity(), { aPart: PART.PAINT });
-  box(B, 0, 1.98, -0.4, W + 0.025, 1.22, L - 2.1, PART.GLASS);
-  for (let z = -L / 2 + 1.2; z < L / 2 - 1.8; z += 1.45) box(B, 0, 1.98, z, W + 0.035, 1.22, 0.06, PART.BLACK);
-  box(B, 0, 1.85, L / 2 - 0.02, W - 0.12, 2.0, 0.04, PART.GLASS);   // windscreen
-  box(B, 0, 2.98, L / 2, W - 0.45, 0.22, 0.05, PART.TAXI);           // destination board
-  box(B, 0, H + 0.12, -1.2, W - 0.7, 0.26, 3.2, PART.CHROME);        // roof air-conditioning pod
-  box(B, 0, 0.6, L / 2 + 0.02, W - 0.05, 0.38, 0.08, PART.BLACK);   // bumpers
-  box(B, 0, 0.6, -L / 2 - 0.02, W - 0.05, 0.38, 0.08, PART.BLACK);
-  box(B, 0, 2.1, -L / 2 - 0.01, W - 0.5, 0.9, 0.03, PART.GLASS);
-  box(B, 0, 0.85, 0, W + 0.02, 0.06, L - 1.0, PART.CHROME);          // rub strip
-  for (const sx of [-1, 1]) {
-    box(B, sx * (W / 2 + 0.005), 1.35, 2.5, 0.02, 2.0, 1.15, PART.GLASS);       // doors
-    box(B, sx * (W / 2 + 0.005), 1.35, -0.6, 0.02, 2.0, 1.15, PART.GLASS);
-    box(B, sx * 0.95, 0.95, L / 2 + 0.03, 0.34, 0.14, 0.05, PART.HEAD);
-    box(B, sx * 0.95, 1.05, -L / 2 - 0.03, 0.22, 0.42, 0.05, PART.TAIL);
-    box(B, sx * (W / 2 + 0.28), 2.35, L / 2 - 0.25, 0.05, 0.45, 0.14, PART.BLACK);
-    for (const z of [-3.7, 3.3]) box(B, sx * (W / 2 + 0.004), 0.55, z, 0.02, 0.5, 1.25, PART.BLACK);   // arches
+  const { L, W, H, axles, wheelR } = BUS;
+  const bev = 0.1;
+  // the side profile (z along, y up) with the wheel arches cut out of it, pushed across the width and
+  // rounded on every edge by the bevel (which also grows the outline by `bev`, so it is drawn that much in)
+  const z0 = -L / 2 + bev, z1 = L / 2 - bev, yb = 0.32 + bev, yt = H - bev;
+  const ra = 0.6 + bev;                     // arch radius once the bevel has grown into it: 0.6
+  const sh = new THREE.Shape();
+  sh.moveTo(z0, yb + 0.12);
+  sh.lineTo(z0 + 0.12, yb);
+  for (const za of axles) {
+    sh.lineTo(za - ra, yb);
+    sh.lineTo(za - ra, wheelR);
+    sh.absarc(za, wheelR, ra, Math.PI, 0, true);
+    sh.lineTo(za + ra, yb);
   }
-  const wg = wheelGeometry(0.5, 0.3, false);
-  for (const z of [-3.7, 3.3]) for (const x of [-1.05, 1.05]) B.geometry(wg, M.makeTranslation(x, 0.5, z), (i) => ({ aPart: wg.attributes.aPart.getX(i) }));
+  sh.lineTo(z1 - 0.14, yb);
+  sh.lineTo(z1, yb + 0.16);
+  sh.lineTo(z1, 1.0);
+  sh.lineTo(z1 - 0.07, yt - 0.3);
+  sh.quadraticCurveTo(z1 - 0.1, yt, z1 - 0.42, yt);
+  sh.lineTo(z0 + 0.32, yt);
+  sh.quadraticCurveTo(z0 + 0.02, yt, z0, yt - 0.28);
+  sh.lineTo(z0, yb + 0.12);
+  const depth = W - 2 * bev;
+  const shell = new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: true, bevelThickness: bev, bevelSize: bev, bevelSegments: 3, curveSegments: 14 });
+  shell.rotateY(-Math.PI / 2).translate(depth / 2, 0, 0);
+  B.geometry(shell, M.identity(), { aPart: PART.PAINT });
+
+  const side = W / 2;
+  // side windows: a black band, glass panes on slim pillars; on the kerb side (-X, the bus's right) two doors
+  const winY0 = 1.18, winY1 = 2.7;
+  const frontDoor = [L / 2 - 1.5, L / 2 - 0.42], midDoor = [-0.95, 0.25];
+  for (const sx of [-1, 1]) {
+    const zA = -L / 2 + 0.55, zB = L / 2 - 0.42;
+    box(B, sx * (side + 0.004), (winY0 + winY1) / 2, (zA + zB) / 2, 0.02, winY1 - winY0, zB - zA, PART.BLACK);
+    const doors = sx < 0 ? [frontDoor, midDoor] : [];
+    const panes = [];
+    for (let z = zA + 0.08; z < zB - 0.2; ) {
+      let z2 = Math.min(z + 1.32, zB - 0.08);
+      const d = doors.find(([a, b]) => z2 > a - 0.06 && z < b + 0.06);
+      if (d) { if (d[0] - 0.08 - z > 0.4) panes.push([z, d[0] - 0.08]); z = d[1] + 0.08; continue; }
+      panes.push([z, z2]);
+      z = z2 + 0.09;
+    }
+    for (const [a, b] of panes) box(B, sx * (side + 0.012), (winY0 + winY1) / 2 + 0.02, (a + b) / 2, 0.02, winY1 - winY0 - 0.12, b - a, PART.GLASS);
+    for (const [a, b] of doors) {
+      // a full-height glass door in two leaves, framed in black
+      box(B, sx * (side + 0.006), 1.55, (a + b) / 2, 0.022, 2.42, b - a, PART.BLACK);
+      const mid = (a + b) / 2;
+      for (const [c, e] of [[a + 0.05, mid - 0.025], [mid + 0.025, b - 0.05]]) {
+        box(B, sx * (side + 0.016), 1.56, (c + e) / 2, 0.02, 2.26, e - c, PART.GLASS);
+        box(B, sx * (side + 0.02), 1.15, (c + e) / 2, 0.012, 0.035, e - c - 0.06, PART.CHROME);   // push rail
+      }
+    }
+    // the route number in amber beside the front door (or the matching place on the far side)
+    box(B, sx * (side + 0.016), 2.5, L / 2 - 1.92, 0.02, 0.24, 0.62, PART.TAXI);
+    // side marker lamps along the skirt and a repeater by the front axle
+    for (const z of [-3.0, -0.3, 2.4]) box(B, sx * (side + 0.008), 0.62, z, 0.02, 0.05, 0.12, PART.HEAD);
+    box(B, sx * (side + 0.01), 0.95, axles[1] + 0.75, 0.02, 0.05, 0.14, PART.DRL);
+  }
+
+  // the front: a deep windscreen leaning back with the face, the destination board above it
+  const lean = Math.atan2(0.07, yt - 0.3 - 1.0);
+  const front = (y, dz) => new THREE.Matrix4().makeRotationX(-lean).setPosition(0, y, L / 2 - (y - 1.0) * Math.tan(lean) + dz);
+  // (framed narrower than the face, so the corner pillars and the nose below stay in the livery)
+  B.geometry(new THREE.BoxGeometry(W - 0.3, 1.86, 0.02), front(1.98, 0.005), { aPart: PART.BLACK });
+  B.geometry(new THREE.BoxGeometry(W - 0.42, 1.52, 0.02), front(1.88, 0.015), { aPart: PART.GLASS });
+  B.geometry(new THREE.BoxGeometry(W - 0.62, 0.2, 0.02), front(2.8, 0.018), { aPart: PART.TAXI });
+  for (const sx of [-1, 1]) {
+    // wipers parked at the foot of the glass
+    const wiper = new THREE.BoxGeometry(0.8, 0.025, 0.02).rotateZ(sx * 0.12);
+    B.geometry(wiper, front(1.16, 0.03).multiply(new THREE.Matrix4().makeTranslation(sx * 0.48, 0, 0)), { aPart: PART.BLACK });
+    // rabbit-ear mirrors: an arm from the roof corner reaching forward, the glass hanging beside the windscreen
+    box(B, sx * (side - 0.02), 2.86, L / 2 + 0.08, 0.05, 0.05, 0.5, PART.BLACK);
+    const drop = new THREE.BoxGeometry(0.035, 0.42, 0.035).rotateX(-0.25);
+    B.geometry(drop, M.makeTranslation(sx * (side - 0.02), 2.66, L / 2 + 0.38), { aPart: PART.BLACK });
+    box(B, sx * (side + 0.02), 2.3, L / 2 + 0.42, 0.2, 0.36, 0.08, PART.BLACK);
+    box(B, sx * (side + 0.02), 2.3, L / 2 + 0.375, 0.17, 0.32, 0.01, PART.CHROME);
+    // lamps in the lower corners, with a running light over each
+    box(B, sx * 0.86, 0.66, L / 2 + 0.005, 0.42, 0.13, 0.03, PART.HEAD);
+    box(B, sx * 0.86, 0.77, L / 2 + 0.005, 0.42, 0.025, 0.03, PART.DRL);
+    // tail lamps, tall at the rear corners
+    box(B, sx * 1.0, 1.05, -L / 2 - 0.005, 0.2, 0.6, 0.03, PART.TAIL);
+  }
+  box(B, 0, 0.48, L / 2 + 0.02, W - 0.1, 0.26, 0.06, PART.BLACK);       // bumpers
+  box(B, 0, 0.48, -L / 2 - 0.02, W - 0.1, 0.26, 0.06, PART.BLACK);
+  box(B, 0, 0.66, L / 2 + 0.03, 0.52, 0.11, 0.02, PART.PLATE);
+  // the back: a small window up high, the engine grille below it, the plate
+  box(B, 0, 2.38, -L / 2 - 0.005, W - 0.5, 0.6, 0.02, PART.BLACK);
+  box(B, 0, 2.38, -L / 2 - 0.012, W - 0.62, 0.5, 0.02, PART.GLASS);
+  for (let y = 0.72; y < 1.5; y += 0.09) box(B, 0, y, -L / 2 - 0.008, 1.3, 0.035, 0.02, PART.BLACK);
+  box(B, 0, 1.68, -L / 2 - 0.012, 0.52, 0.11, 0.02, PART.PLATE);
+  box(B, 0, 2.82, -L / 2 - 0.012, 1.1, 0.16, 0.02, PART.TAXI);          // route number at the back
+  // on the roof: the gas tank pod forward, the air conditioning behind, both with rounded ends
+  const pod = (z, len, w, h) => {
+    const g = new THREE.CapsuleGeometry(h / 2, len - h, 4, 12).rotateX(Math.PI / 2).scale(w / h, 1, 1);
+    B.geometry(g, M.makeTranslation(0, H + h / 2 - 0.04, z), { aPart: PART.WHITE });
+  };
+  pod(1.0, 4.6, W - 0.5, 0.34);
+  pod(-2.9, 1.9, W - 0.9, 0.3);
+
+  // wheels: singles at the front, doubled at the back
+  const wg = wheelGeometry(wheelR, 0.3, false);
+  const put = (x, z) => B.geometry(wg, M.makeTranslation(x, wheelR, z), (i) => ({ aPart: wg.attributes.aPart.getX(i) }));
+  for (const sx of [-1, 1]) {
+    put(sx * (side - 0.17), axles[1]);
+    put(sx * (side - 0.17), axles[0]);
+    put(sx * (side - 0.48), axles[0]);
+  }
   return B.build();
 }
 
-/** Simple loft through explicit stations (superellipse sections), for the bus. */
-function loft(stations, n = 6) {
-  const RING = 24, pos = [], idx = [];
-  for (const st of stations) {
-    for (let k = 0; k < RING; k++) {
-      const phi = (k / RING) * Math.PI * 2 - Math.PI / 2;
-      const c = Math.cos(phi), s = Math.sin(phi);
-      const ex = Math.sign(c) * Math.abs(c) ** (2 / n), ey = Math.sign(s) * Math.abs(s) ** (2 / n);
-      const w = s > 0 ? lerp(st.hw, st.hwTop, s * s) : st.hw;
-      pos.push(ex * w, (st.yb + st.yt) / 2 + ey * (st.yt - st.yb) / 2, st.z);
-    }
-  }
-  for (let i = 0; i < stations.length - 1; i++) for (let k = 0; k < RING; k++) {
-    const a = i * RING + k, b = i * RING + ((k + 1) % RING);
-    idx.push(a, b, b + RING, a, b + RING, a + RING);
-  }
-  for (const [si, flip] of [[0, true], [stations.length - 1, false]]) {
-    const centre = pos.length / 3;
-    const st = stations[si];
-    pos.push(0, (st.yb + st.yt) / 2, st.z);
-    for (let k = 0; k < RING; k++) {
-      const a = si * RING + k, b = si * RING + ((k + 1) % RING);
-      if (flip) idx.push(centre, b, a); else idx.push(centre, a, b);
-    }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setIndex(idx);
-  geo.computeVertexNormals();
-  return geo;
-}
 
 /**
  * One physical material per vehicle type; paint comes from iPaint (instanced) or a uniform node. The lamps,
@@ -643,6 +697,13 @@ export function vehicleMaterial({ atmosphere, instanced, paint = 0x1c2c44, brake
     const trim = smoothstep(0.3, 0.38, rawPart).mul(smoothstep(0.7, 0.62, rawPart)).mul(smoothstep(0.6, 0.8, abs(nl.x)));
     part = select(trim.greaterThan(0.5).and(rawPart.lessThan(1.0)), float(kind === 'taxi' ? PART.BLACK : PART.CHROME), part);
   }
+  if (kind === 'bus') {
+    // the livery: route colour between a pale roof and skirt; what faces down (the arch wells) is black
+    const onPaint = abs(part0).lessThan(0.5);
+    const pale = p.y.greaterThan(BUS.H - 0.3).or(p.y.lessThan(0.86));
+    part = select(onPaint.and(pale), float(PART.WHITE), part0);
+    part = select(onPaint.and(nl.y.lessThan(-0.35)), float(PART.BLACK), part);
+  }
   const is = (q) => abs(part.sub(q)).lessThan(0.5);
   const paintCol = mix(paintNode, paintNode.mul(0.15), gaps);
 
@@ -658,10 +719,10 @@ export function vehicleMaterial({ atmosphere, instanced, paint = 0x1c2c44, brake
                     select(is(10), C(0xe8eef2),
                       select(is(12), C(0x7e1517),
                         select(is(13), C(0xa9b0b6),
-                          select(is(14), C(0x4a4b4d), C(0x1b1c1f))))))))))))));
-  m.metalnessNode = select(is(0), float(0.55), select(is(1), float(0), select(is(3), float(1), select(is(4), float(0.6), select(is(13), float(0.7), select(is(14), float(0.9), float(0)))))));
-  m.roughnessNode = select(is(0), float(0.3).sub(u.wet.mul(0.18)), select(is(1), float(0.02), select(is(3), float(0.16), select(is(4), float(0.08), select(is(14), float(0.35), float(0.7))))));
-  m.clearcoatNode = select(is(0).or(is(4)).or(is(5)), float(1), float(0));
+                          select(is(14), C(0x4a4b4d), select(is(15), C(0xd6d9da), C(0x1b1c1f)))))))))))))));
+  m.metalnessNode = select(is(15), float(0.1), select(is(0), float(0.55), select(is(1), float(0), select(is(3), float(1), select(is(4), float(0.6), select(is(13), float(0.7), select(is(14), float(0.9), float(0))))))));
+  m.roughnessNode = select(is(0).or(is(15)), float(0.3).sub(u.wet.mul(0.18)), select(is(1), float(0.02), select(is(3), float(0.16), select(is(4), float(0.08), select(is(14), float(0.35), float(0.7))))));
+  m.clearcoatNode = select(is(0).or(is(15)).or(is(4)).or(is(5)), float(1), float(0));
   m.clearcoatRoughnessNode = float(0.03);
   // lamps: lenses faintly lit by day, full after dark; brake lights flare; the DRL always on
   const night = u.lamps;
@@ -687,10 +748,13 @@ export function vehicleMaterial({ atmosphere, instanced, paint = 0x1c2c44, brake
   const above = smoothstep(-0.08, 0.14, r0.y).mul(mix(float(0.4), float(1), smoothstep(0.05, 0.45, r0.y)));
   const fres = float(0.04).add(float(0.96).mul(pow(float(1).sub(max(dot(view.negate(), n), 0)), 5)));
   const skyR = atmosphere.skyReflect(rd);
-  const mirror = select(is(1), fres.mul(0.9).add(0.06), select(is(0), fres.mul(u.wet.mul(0.25).add(0.55)), select(is(4).or(is(5)), fres.mul(0.6), float(0)))).mul(above);
+  const mirror = select(is(1), fres.mul(0.9).add(0.06), select(is(0).or(is(15)), fres.mul(u.wet.mul(0.25).add(0.55)), select(is(4).or(is(5)), fres.mul(0.6), float(0)))).mul(above);
   m.envMapIntensity = 1.4;
   const lit = select(is(4), head, select(is(5), tail, select(is(7), taxi, select(is(10), drl, select(is(8), plate, select(is(11), screen, vec3(0)))))));
-  m.emissiveNode = lit.add(skyR.mul(mirror));
+  // a bus's saloon is lit after dark, and its windows glow with it
+  // (brightest under the ceiling lights, dimmer down where the seats and standing people are)
+  const saloon = kind === 'bus' ? select(is(1), vec3(0.78, 0.86, 0.95).mul(night.mul(smoothstep(1.3, 2.5, p.y).mul(0.3).add(0.08))), vec3(0)) : vec3(0);
+  m.emissiveNode = lit.add(saloon).add(skyR.mul(mirror));
   return m;
 }
 
