@@ -5,7 +5,7 @@ import * as THREE from 'three/webgpu';
 import {
   Fn, attribute, vec2, vec3, vec4, float, floor, fract, sin, dot, mix, step, smoothstep, select, abs, max, min,
   positionWorld, normalWorldGeometry, texture, fwidth, exp, time, cameraPosition, normalize, reflect, pow, length,
-  uniform, uv, positionLocal, cos, cross, transformNormalToView, mrt, PI,
+  uniform, uv, positionLocal, cos, cross, transformNormalToView, mrt, PI, packNormalToRGB, normalView,
 } from 'three/tsl';
 import { lin } from '../core/math.js';
 import {
@@ -13,7 +13,7 @@ import {
 } from '../world/config.js';
 import { g } from '../render/globals.js';
 
-export const STYLE = { GLASS: 0, APARTMENT: 1, SHOP: 2, OFFICE: 3, PLAIN: 4 };
+export const STYLE = { GLASS: 0, APARTMENT: 1, SHOP: 2, OFFICE: 3, PLAIN: 4, RIBBON: 5, BRICK: 6, PANEL: 7 };
 export const GROUND = { AVENUE: 0, WALK: 1, KERB: 2, CROSS: 3, PLAZA: 4, LAWN: 5, PARK: 6, CONCRETE: 7, CROSSWALK: 8 };
 export const GLOW = { NONE: 0, LAMP: 1, AVIATION: 2, SIGNAL: 3, SOFT: 4 };
 
@@ -53,11 +53,16 @@ export function createCityMaterials({ atmosphere, textures, ssr = false }) {
     // Window openings per style (x across the bay, y up the floor): [x0, x1, y0, y1] in cell units.
     const ground = cell.y.lessThan(0.5);
     const shopFront = ground.and(isStyle(2).or(isStyle(0)));
+    // panel facades: one slot per bay, shifted floor by floor so the openings dance across the wall
+    const slotX = hash21(vec2(cell.x.mul(0.71), floor(cell.y.mul(0.5)).add(seed.mul(0.37)))).mul(0.42).add(0.06);
     const bounds = select(shopFront, vec4(0.04, 0.96, 0.04, 0.78),
       select(isStyle(0), vec4(0.035, 0.965, 0.26, 0.97),
         select(isStyle(1), vec4(0.1, 0.9, 0.36, 0.9),
           select(isStyle(2), vec4(0.14, 0.86, 0.3, 0.84),
-            select(isStyle(3), vec4(0.2, 0.8, 0.08, 0.93), vec4(0.28, 0.72, 0.36, 0.78))))));
+            select(isStyle(3), vec4(0.2, 0.8, 0.08, 0.93),
+              select(isStyle(5), vec4(0.0, 1.0, 0.4, 0.88),
+                select(isStyle(6), vec4(0.3, 0.7, 0.36, 0.8),
+                  select(isStyle(7), vec4(slotX, slotX.add(0.42), 0.1, 0.94), vec4(0.28, 0.72, 0.36, 0.78)))))))));
     const winBox = (x0, x1, y0, y1) => band(f.x, x0, x1, w.x).mul(band(f.y, y0, y1, w.y));
     // an aluminium frame 7 cm wide inside each opening, and the reveal: the top of the opening in shade
     const fx = float(0.07).div(bayW), fy = float(0.07).div(floorH);
@@ -76,7 +81,20 @@ export function createCityMaterials({ atmosphere, textures, ssr = false }) {
     const grime = noiseTex.sample(vec2(p.x.add(p.z), p.y.mul(0.15)).div(23)).g.sub(0.5);
     const blotch = noiseTex.sample(p.xz.add(vec2(p.y.mul(0.7), 0)).div(41)).r.sub(0.5);
     const wall0 = base.mul(grime.mul(0.32).add(1)).mul(blotch.mul(0.2).add(1));
-    const wall1 = mix(wall0, wall0.mul(1.18).add(0.03), rail);
+    // brick: 23 cm stretchers in 7.5 cm courses, each brick its own shade, light mortar; soldier course lintels
+    const course = floor(st.y.div(0.075));
+    const brickU = st.x.div(0.23).add(course.mul(0.5));
+    const brickId = vec2(floor(brickU), course);
+    const mortar = float(1).sub(band(fract(brickU), 0.04, 0.96, fwidth(brickU)).mul(band(fract(st.y.div(0.075)), 0.1, 0.9, fwidth(st.y.div(0.075)))));
+    const brickTone = hash21(brickId.add(seed)).sub(0.5).mul(0.35).add(1);
+    const brickWall = mix(base.mul(brickTone), C(0xbdb5a6), mortar.mul(0.85)).mul(grime.mul(0.25).add(1));
+    const lintel = isStyle(6).and(f.y.greaterThan(bounds.w)).and(f.y.lessThan(bounds.w.add(float(0.2).div(floorH))))
+      .and(f.x.greaterThan(bounds.x.sub(0.03))).and(f.x.lessThan(bounds.y.add(0.03)));
+    const wallB = select(isStyle(6), select(lintel, C(0xb7afa2), brickWall), wall0);
+    // panel and ribbon facades: fine joints at every bay and floor
+    const joint = float(1).sub(band(f.x, 0.012, 0.988, w.x).mul(band(f.y, 0.015, 0.985, w.y)));
+    const wallP = select(isStyle(7).or(isStyle(5)), wallB.mul(float(1).sub(joint.mul(0.25))), wallB);
+    const wall1 = mix(wallP, wallP.mul(1.18).add(0.03), rail);
     const wall2 = mix(wall1, wall1.mul(1.12), fin);
     // A little darker where the walls meet the pavement.
     const floorTone = hash21(vec2(cell.y.mul(0.37), seed.mul(0.21))).sub(0.5).mul(0.06).add(1);
@@ -86,10 +104,13 @@ export function createCityMaterials({ atmosphere, textures, ssr = false }) {
     // Glass: towers carry a tinted mirror, everything else darker panes.
     const hWin = hash21(cell.add(vec2(seed.mul(0.113), seed.mul(0.071))));
     const hWin2 = hash21(cell.mul(1.37).add(vec2(seed.mul(0.29), 3.1)));
-    const tint = select(isStyle(0), mix(C(0x4c6a7d), C(0x6a7b78), fract(seed.mul(0.137))), mix(C(0x1c2328), C(0x2b3034), hWin2));
+    const tSel = fract(seed.mul(7.31));
+    const towerTint = select(tSel.lessThan(0.3), mix(C(0x4c6a7d), C(0x5d7c8f), hWin2.mul(0.3)),
+      select(tSel.lessThan(0.5), C(0x557a6c), select(tSel.lessThan(0.68), C(0x6f6352), select(tSel.lessThan(0.85), C(0x7d858c), C(0x2f4a66)))));
+    const tint = select(isStyle(0).or(isStyle(5)), towerTint, mix(C(0x1c2328), C(0x2b3034), hWin2));
     const pane = tint.mul(hWin.sub(0.5).mul(0.18).add(1)).mul(0.4);
 
-    const frameCol = select(isStyle(1).or(isStyle(2)), C(0xc9c9c4), C(0x6f7478));
+    const frameCol = select(isStyle(1).or(isStyle(2)).or(isStyle(6)), C(0xc9c9c4), select(isStyle(7), C(0x2a2c2e), C(0x6f7478)));
     m.colorNode = select(roof, roofCol, mix(mix(wall, pane, win), frameCol, frame));
     m.metalnessNode = select(roof, float(0), mix(mix(float(0.02), select(isStyle(0), float(0.7), float(0.25)), win), float(0.8), frame));
     m.roughnessNode = select(roof, float(0.92), mix(float(0.82), select(isStyle(0), float(0.05), float(0.1)).add(hWin2.mul(0.05)), win));
@@ -116,7 +137,7 @@ export function createCityMaterials({ atmosphere, textures, ssr = false }) {
     const floorC = mix(C(0x6e5139), C(0x5b5d60), hWin);
     const ceilC = C(0xe8e6e0);
     // furniture silhouettes against the back wall: a sofa or a desk row, sometimes a tall shelf
-    const officey = isStyle(0).or(isStyle(3));
+    const officey = isStyle(0).or(isStyle(3)).or(isStyle(5)).or(isStyle(7));
     const deskRow = officey.and(hit.y.lessThan(0.3));
     const sofa = officey.not().and(hit.y.lessThan(0.3)).and(hit.x.greaterThan(hWin.mul(0.3).add(0.1))).and(hit.x.lessThan(hWin.mul(0.3).add(0.6)));
     const shelf = hit.y.lessThan(0.82).and(hit.x.greaterThan(0.78)).and(hWin2.lessThan(0.5));
@@ -150,8 +171,8 @@ export function createCityMaterials({ atmosphere, textures, ssr = false }) {
     const refl = vec3(refl0.x, abs(refl0.y).mul(0.8).add(0.04), refl0.z);
     const cosT = max(dot(view.negate(), nw), 0);
     const fres = float(0.05).add(float(0.95).mul(pow(float(1).sub(cosT), 4)));
-    const mirror = select(isStyle(0), float(0.72), float(0.28));
-    const glassRefl = fres.mul(mirror).add(select(isStyle(0), float(0.12), float(0.02)));
+    const mirror = select(isStyle(0), float(0.72), select(isStyle(5), float(0.55), float(0.28)));
+    const glassRefl = fres.mul(mirror).add(select(isStyle(0), float(0.12), select(isStyle(5), float(0.08), float(0.02))));
     const skyGlass = atmosphere.skyReflect(refl).mul(glassRefl);
     const throughGlass = inside.mul(float(1).sub(glassRefl).mul(select(isStyle(0), float(0.65), float(0.9))));
     m.emissiveNode = throughGlass.mul(float(1).sub(reveal)).add(skyGlass.mul(float(1).sub(reveal.mul(0.6)))).mul(win);
@@ -265,7 +286,7 @@ export function createCityMaterials({ atmosphere, textures, ssr = false }) {
     m.normalNode = transformNormalToView(nWorld);
 
     // what screen-space reflections may take from this surface (strength, roughness)
-    if (ssr) m.mrtNode = mrt({ ssr: vec2(wetness.mul(roadish.mul(0.4).add(0.12)).add(puddle.mul(0.55)).mul(flat.select(float(1), float(0))), m.roughnessNode) });
+    if (ssr) m.mrtNode = mrt({ normal: vec4(packNormalToRGB(normalView), wetness.mul(roadish.mul(0.4).add(0.12)).add(puddle.mul(0.55)).mul(flat.select(float(1), float(0)))) });
 
     // Street lamps: a pool of warm light under each head, both sides, staggered.
     const pool = Fn(([lu]) => {
@@ -378,9 +399,10 @@ export function createCityMaterials({ atmosphere, textures, ssr = false }) {
   const p_view = () => positionWorld.sub(cameraPosition);
 
   // ------------------------------------------------------------------ shop signs
-  function makeSigns(atlas) {
-    const m = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide });
+  function makeSigns(atlas, { cutout = false } = {}) {
+    const m = new THREE.MeshStandardNodeMaterial({ side: cutout ? THREE.FrontSide : THREE.DoubleSide, alphaTest: cutout ? 0.4 : 0 });
     const t = texture(atlas, uv());
+    if (cutout) m.opacityNode = t.a;
     const sg = attribute('aSign', 'vec4');        // flicker phase, brightness, -, -
     m.colorNode = t.rgb;
     m.roughnessNode = float(0.45);
@@ -415,7 +437,7 @@ export function createCityMaterials({ atmosphere, textures, ssr = false }) {
     m.roughnessNode = float(1);
     m.metalnessNode = float(0);
     m.emissiveNode = sky.mul(fres.mul(0.9).add(0.08)).add(C(0xffc27a).mul(lights).mul(2.4)).add(C(0xffb066).mul(skyline).mul(0.9));
-    if (ssr) m.mrtNode = mrt({ ssr: vec2(fres.mul(0.7).add(0.15), 0.08) });
+    if (ssr) m.mrtNode = mrt({ normal: vec4(packNormalToRGB(normalView), fres.mul(0.7).add(0.15)) });
     return m;
   }
 

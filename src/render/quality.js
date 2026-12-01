@@ -12,12 +12,12 @@ export const PRESETS = {
   },
   high: {
     label: 'High', pixelBudget: 2560 * 1440, maxDpr: 2, msaa: 4, ao: 0.5, shadowSize: 4096,
-    ahead: 2200, cityHalf: 420, traffic: 1, trees: 1, farBand: 8, ssr: 0.5, rain: 14000, people: 1,
+    ahead: 2200, cityHalf: 420, traffic: 1, trees: 1, farBand: 8, ssr: 0.35, rain: 12000, people: 1,
   },
   ultra: {
-    // the most this Mac (M4) holds at 60 fps on a 1440p-class frame: occlusion at 70 % resolution
-    label: 'Ultra', pixelBudget: 2560 * 1440, maxDpr: 2, msaa: 4, ao: 0.7, shadowSize: 4096,
-    ahead: 2600, cityHalf: 460, traffic: 1.2, trees: 1, farBand: 10, ssr: 0.5, rain: 20000, people: 1.3,
+    // the most this Mac (M4) holds at 60 fps on a 1440p-class frame, rainy night included
+    label: 'Ultra', pixelBudget: 2560 * 1440, maxDpr: 2, msaa: 4, ao: 0.5, shadowSize: 4096,
+    ahead: 2600, cityHalf: 460, traffic: 1.2, trees: 1, farBand: 10, ssr: 0.35, rain: 16000, people: 1.3,
   },
 };
 export const ORDER = ['auto', 'low', 'medium', 'high', 'ultra'];

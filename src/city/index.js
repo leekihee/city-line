@@ -2,7 +2,7 @@
 // are dropped. Also the endless far ground and the river water, which are not chunk-owned.
 import * as THREE from 'three/webgpu';
 import { createCityMaterials } from './materials.js';
-import { createSignAtlas } from './signs.js';
+import { createSignAtlas, createBrandAtlas } from './signs.js';
 import { createGenerator } from './generate.js';
 import { CHUNK_LEN, FAR_HALF_W, RIVER_WATER_Y } from '../world/config.js';
 
@@ -15,6 +15,7 @@ export function createCity({ scene, origin, world, atmosphere, textures, quality
   const AHEAD = quality.ahead;
   const mats = createCityMaterials({ atmosphere, textures, ssr: (quality.ssr ?? 0) > 0 });
   const signMat = mats.makeSigns(createSignAtlas());
+  const brandMat = mats.makeSigns(createBrandAtlas(), { cutout: true });
   const gen = createGenerator(world, quality);
   const chunks = new Map();         // index -> Group
   let focus = [0];
@@ -96,6 +97,7 @@ export function createCity({ scene, origin, world, atmosphere, textures, quality
     add(data.props, mats.props, true);
     add(data.leaves, mats.leaves, true);
     add(data.signs, signMat, false);
+    add(data.brands, brandMat, true);
     origin.anchor(group, data.z0);
     scene.add(group);
     chunks.set(index, group);

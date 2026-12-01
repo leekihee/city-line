@@ -83,6 +83,92 @@ export class GeoBuilder {
     }
   }
 
+  /**
+   * A vertical extrusion of any outline (convex, listed in order round it) in a local frame: a along t,
+   * b across. Walls carry a facade coordinate that runs on round the outline, so windows wrap the corners.
+   * opts: smooth (round shapes: normals averaged at the corners), topScale (the top outline shrunk about
+   * the centre: tapered towers, pyramids), topY(a, b) (a sloping top), top (close it), name for faces().
+   */
+  prism(c, t, outline, y0, h, faces, { smooth = false, topScale = 1, topY = null, top = true, uStart = 0 } = {}) {
+    const [tx, tz] = t;
+    const ax = tz, az = -tx;
+    const n = outline.length;
+    let ca = 0, cb = 0;
+    for (const [a, b] of outline) { ca += a; cb += b; }
+    ca /= n; cb /= n;
+    const W = (a, b, y) => [c[0] + tx * a + ax * b, y, c[2] + tz * a + az * b];
+    const tp = ([a, b]) => [ca + (a - ca) * topScale, cb + (b - cb) * topScale];
+    const yTop = (a, b) => (topY ? topY(a, b) : y0 + h);
+    const centre = W(ca, cb, y0);
+    // outward horizontal normal of each edge
+    const en = [];
+    for (let i = 0; i < n; i++) {
+      const [a0, b0] = outline[i], [a1, b1] = outline[(i + 1) % n];
+      const p0 = W(a0, b0, 0), p1 = W(a1, b1, 0);
+      let nx = p1[2] - p0[2], nz = -(p1[0] - p0[0]);
+      const len = Math.hypot(nx, nz) || 1;
+      nx /= len; nz /= len;
+      const mx = (p0[0] + p1[0]) / 2 - centre[0], mz = (p0[2] + p1[2]) / 2 - centre[2];
+      if (nx * mx + nz * mz < 0) { nx = -nx; nz = -nz; }
+      en.push([nx, nz]);
+    }
+    let u = uStart;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const A = outline[i], Bq = outline[j];
+      const At = tp(A), Bt = tp(Bq);
+      const p = [W(A[0], A[1], y0), W(Bq[0], Bq[1], y0), W(Bt[0], Bt[1], yTop(Bt[0], Bt[1])), W(At[0], At[1], yTop(At[0], At[1]))];
+      const L = Math.hypot(p[1][0] - p[0][0], p[1][2] - p[0][2]);
+      // face normal including any lean of a tapered wall
+      const e1 = [p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]];
+      const e2 = [p[3][0] - p[0][0], p[3][1] - p[0][1], p[3][2] - p[0][2]];
+      let fn = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+      const fl = Math.hypot(...fn) || 1;
+      fn = fn.map((v) => v / fl);
+      const flip = fn[0] * en[i][0] + fn[2] * en[i][1] < 0;
+      if (flip) fn = fn.map((v) => -v);
+      const vn = (k) => {
+        if (!smooth) return fn;
+        const other = k === 0 || k === 3 ? en[(i - 1 + n) % n] : en[j];
+        const hx = en[i][0] + other[0], hz = en[i][1] + other[1];
+        const hl = Math.hypot(hx, hz) || 1;
+        return [hx / hl * Math.hypot(fn[0], fn[2]), fn[1], hz / hl * Math.hypot(fn[0], fn[2])];
+      };
+      const UV = [[u, 0], [u + L, 0], [u + L, p[2][1] - y0], [u, p[3][1] - y0]];
+      const ids = [0, 1, 2, 3].map((k) => {
+        const q = p[k], nn = vn(k);
+        return this.vertex(q[0], q[1], q[2], nn[0], nn[1], nn[2], faces('wall', k, UV[k], L));
+      });
+      if (flip) this.idx.push(ids[1], ids[0], ids[3], ids[1], ids[3], ids[2]);
+      else this.idx.push(ids[0], ids[1], ids[2], ids[0], ids[2], ids[3]);
+      u += L;
+    }
+    if (top) {
+      // a fan from the centre; if the top slopes its normal follows the slope
+      const ct = W(ca, cb, yTop(ca, cb));
+      const P0 = W(...tp(outline[0]), yTop(...tp(outline[0])));
+      const P1 = W(...tp(outline[Math.floor(n / 3)]), yTop(...tp(outline[Math.floor(n / 3)])));
+      let tn = [(P0[1] - ct[1]) * (P1[2] - ct[2]) - (P0[2] - ct[2]) * (P1[1] - ct[1]), (P0[2] - ct[2]) * (P1[0] - ct[0]) - (P0[0] - ct[0]) * (P1[2] - ct[2]), (P0[0] - ct[0]) * (P1[1] - ct[1]) - (P0[1] - ct[1]) * (P1[0] - ct[0])];
+      if (tn[1] < 0) tn = tn.map((v) => -v);
+      const tl = Math.hypot(...tn) || 1;
+      tn = tn.map((v) => v / tl);
+      const ci = this.vertex(ct[0], ct[1], ct[2], tn[0], tn[1], tn[2], faces('top', 0, [0, 0], 1));
+      const rim = outline.map((q) => {
+        const [a, b] = tp(q);
+        const w = W(a, b, yTop(a, b));
+        return this.vertex(w[0], w[1], w[2], tn[0], tn[1], tn[2], faces('top', 1, [a, b], 1));
+      });
+      for (let i = 0; i < n; i++) {
+        const a = rim[i], b = rim[(i + 1) % n];
+        // wind so the cap faces up
+        const pa = this.pos.slice(a * 3, a * 3 + 3), pb = this.pos.slice(b * 3, b * 3 + 3);
+        const cy = (pa[2] - ct[2]) * (pb[0] - ct[0]) - (pa[0] - ct[0]) * (pb[2] - ct[2]);
+        if (cy >= 0) this.idx.push(ci, a, b); else this.idx.push(ci, b, a);
+      }
+    }
+    return u;
+  }
+
   /** A quad whose winding is fixed up to face n. */
   orientedQuad(p, n, attrs) {
     const e1 = [p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]];

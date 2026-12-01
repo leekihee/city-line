@@ -114,3 +114,49 @@ export function numberUV(num) {
   const k = (num - 101) % 16;
   return [(k * NUM_W + 2) / size, 2 / size, ((k + 1) * NUM_W - 2) / size, (NUM_H - 2) / size];
 }
+
+// ---- rooftop company signs and apartment brands: lettering on a clear ground, cut out by alpha.
+// All names are invented.
+const COMPANIES = [
+  ['새온생명', '#ffffff'], ['NOVERA', '#e8f1ff'], ['누리해운', '#ffffff'], ['HANUL', '#9fd8ff'],
+  ['청람건설', '#ffffff'], ['다온은행', '#ffd45a'], ['SEORIN', '#ffffff'], ['라온텔레콤', '#ff6a5a'],
+  ['가람증권', '#ffffff'], ['ARIUM', '#b8ffcf'], ['해솔그룹', '#ffffff'], ['K·VERA', '#ff9de0'],
+  ['아라제약', '#9ff0ff'], ['DAEJIN', '#ffffff'], ['온마루호텔', '#ffe2a8'], ['MORAE', '#ffffff'],
+];
+const APT_BRANDS = ['라온채', '가람숲', '해온빌', '누리안', '솔빛마을', '다솜하임', '이음파크', '한결뷰'];
+export const BRAND = { size: 2048, cols: 4, rows: 8, apartmentStart: 16 };
+
+export function createBrandAtlas() {
+  const { size, cols, rows } = BRAND;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const x = c.getContext('2d');
+  x.clearRect(0, 0, size, size);
+  const cw = size / cols, ch = size / rows;
+  const draw = (i, word, colour, weight) => {
+    const x0 = (i % cols) * cw, y0 = Math.floor(i / cols) * ch;
+    x.fillStyle = colour;
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    let fs = 150;
+    x.font = `${weight} ${fs}px ${FONT}`;
+    while (x.measureText(word).width > cw - 40 && fs > 40) { fs -= 6; x.font = `${weight} ${fs}px ${FONT}`; }
+    x.fillText(word, x0 + cw / 2, y0 + ch / 2 + 6);
+  };
+  COMPANIES.forEach(([w, col], i) => draw(i, w, col, 800));
+  APT_BRANDS.forEach((w, i) => draw(BRAND.apartmentStart + i, w, '#2f3a48', 800));
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  return tex;
+}
+
+/** UV rectangle of brand slot i (0–15 companies, 16–23 apartment brands). */
+export function brandUV(i) {
+  const { cols, rows } = BRAND;
+  const col = i % cols, row = Math.floor(i / cols);
+  return [col / cols + 0.004, 1 - (row + 1) / rows + 0.004, (col + 1) / cols - 0.004, 1 - row / rows - 0.004];
+}
+export const COMPANY_COUNT = COMPANIES.length;
+export const APT_BRAND_COUNT = APT_BRANDS.length;

@@ -9,6 +9,13 @@ Hangul signs, parks lined with golden ginkgo, and now and then a long bridge ove
 sun goes down the street lamps come on, windows light one by one, and traffic turns into rivers of
 head and tail lights.
 
+Towers come square, stepped, chamfered, round, tapered, twinned or L-shaped, under spires, glass
+pyramids, sloping roofs, lit lattice crowns, helipads and company names (all invented); facades are
+glass, ribbon windows, precast grids, staggered panels or red brick. Apartment blocks step down at the
+ends and carry their brand, block number and painted stripes. People walk the pavements, and some
+evenings it rains: the streets wet and mirror the lamps, umbrellas go up, and from the driver's seat the
+wipers sweep the windscreen.
+
 ## Running it
 
 Open `index.html` in a current Chrome or Edge (it is one self-contained file). To work on it:
@@ -29,27 +36,31 @@ npm run build    # rebuilds dist/index.html
 | W / S | Faster / slower |
 | Drag | Look around |
 | Q | Graphics preset |
+| R | Weather: auto (rain every other evening) / clear / rain |
 | H | Photo mode · M sound · ? help |
 
 ## Graphics
 
 Press **Q** or use the gear button to pick a preset; the choice is remembered in this browser.
 
-| Preset | Resolution cap | AA | Ambient occlusion | Shadow map | View distance | Measured on M4, 2560×1440 |
-|---|---|---|---|---|---|---|
-| Low | 1080p | off | off | 1024 | 1.3 km | ~225 fps |
-| Medium | 1440p | MSAA 4× | off | 2048 | 1.7 km | ~135 fps |
-| High | 1440p | MSAA 4× | GTAO ½ res | 4096 | 2.2 km | ~90 fps |
-| Ultra | 1440p | MSAA 4× | GTAO 70 % res | 4096 | 2.6 km, more traffic | ~74 fps |
+| Preset | Resolution cap | AA | Ambient occlusion | Wet reflections | Shadow map | View distance | M4, 2560×1440: day / rainy night |
+|---|---|---|---|---|---|---|---|
+| Low | 1080p | off | off | lamp streaks | 1024 | 1.3 km | ~190 / ~190 fps |
+| Medium | 1440p | MSAA 4× | off | lamp streaks | 2048 | 1.7 km | ~112 / ~112 fps |
+| High | 1440p | MSAA 4× | GTAO ½ res | + screen-space | 4096 | 2.2 km | ~81 / ~69 fps |
+| Ultra | 1440p | MSAA 4× | GTAO ½ res | + screen-space | 4096 | 2.6 km, more traffic and people | ~75 / ~65 fps |
 | Auto (default) | starts at High, lowers resolution then AO if it can't hold 60 fps |
+
+Screen-space reflections are only traced while the streets are wet.
 
 Single settings can be overridden in the URL for tuning, e.g. `?q=ultra&ao=1&shadowSize=2048`.
 
-URL options: `q=low|medium|high|ultra|auto`, `director=1`, `hud=0`, `cam=drone`, `time=0..1` (0 golden hour, 1 night), `dayspeed=2`.
+URL options: `q=low|medium|high|ultra|auto`, `weather=auto|clear|rain`, `director=1`, `hud=0`, `cam=drone`, `time=0..1` (0 golden hour, 1 night), `dayspeed=2`.
 
 ## Tools
 
-`node tools/shot.mjs <url> <dir> shot:time:s ...` takes screenshots of composed shots,
+`node tools/shot.mjs <url> <dir> shot:time:s[:yaw,dist,height,look,fov] ...` takes screenshots of composed shots
+(the optional last part looks at the hero car from a fixed angle),
 `node tools/sheet.mjs <dir>` tiles them, `Q=q=ultra node tools/perf.mjs 2560 1440 12` measures frame rate and
 `sh tools/perf-all.sh` measures every preset.
 

@@ -6,7 +6,7 @@ import { Rng, hash32, hashFloat } from '../core/rng.js';
 import { lin } from '../core/math.js';
 import { GeoBuilder } from './builder.js';
 import { STYLE, GROUND, GLOW } from './materials.js';
-import { signUV, ATLAS, numberUV } from './signs.js';
+import { signUV, ATLAS, numberUV, brandUV, COMPANY_COUNT, APT_BRAND_COUNT, BRAND } from './signs.js';
 import {
   CHUNK_LEN, ROAD_HALF, KERB_H, WALK_OUT, LOT_START, CITY_HALF_W, FAR_HALF_W, LAMP_SPACING, LAMP_U,
   TREE_SPACING, TREE_U, CROSS_HALF, RIVER_WATER_Y,
@@ -15,10 +15,29 @@ import {
 const PALETTE = {
   glass: [0x3b434b, 0x535c63, 0x8a8d8c, 0x2f3a42, 0x6d6658],
   office: [0xc9c4ba, 0x9aa0a6, 0xd8d3c8, 0x707579, 0xb7ab96, 0xe2ddd2],
-  apartment: [0xe9e5dc, 0xdedad0, 0xf2eee5, 0xd9d2c3, 0xe4dccf, 0xcfd3d6],
+  apartment: [0xe9e5dc, 0xdedad0, 0xf2eee5, 0xd9d2c3, 0xe4dccf, 0xcfd3d6, 0xe6d6c4, 0xd3dbe0, 0xeadfcf, 0xc9c2b6],
   shop: [0xb59a7c, 0xc8bfb0, 0x8f8a84, 0xd5cfc4, 0xa77b5d, 0x6e6a66, 0xc4b49a, 0x9c8f80],
   plain: [0x9d988f, 0xb0aaa0, 0x857f78, 0xc2bdb4, 0x8e8a86],
+  brick: [0x8a4a36, 0x7b3f2e, 0x9a5a42, 0x6e4a3c, 0xa8765a, 0x8c5f4a],
+  panel: [0x2f3236, 0xe6e3dc, 0x8c5a3c, 0x55606a, 0xc9c2b4, 0x3e4a42],
+  ribbon: [0xd8dadb, 0x9aa1a8, 0x3a4148, 0xe9e6df, 0x6b7680],
 };
+// the palette that belongs to each facade style (others use the row's palette)
+const STYLE_PALETTE = { 5: PALETTE.ribbon, 6: PALETTE.brick, 7: PALETTE.panel };
+
+// footprints in the building's frame: a along the avenue, b across it, listed round the outline
+const rect = (hw, hd) => [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]];
+const chamfer = (hw, hd, c) => [[-hw + c, -hd], [hw - c, -hd], [hw, -hd + c], [hw, hd - c], [hw - c, hd], [-hw + c, hd], [-hw, hd - c], [-hw, -hd + c]];
+const ellipse = (hw, hd, n = 28) => Array.from({ length: n }, (_, i) => { const a = (i / n) * Math.PI * 2; return [Math.cos(a) * hw, Math.sin(a) * hd]; });
+function roundRect(hw, hd, r, k = 4) {
+  const out = [];
+  const corners = [[hw - r, hd - r, 0], [-hw + r, hd - r, 1], [-hw + r, -hd + r, 2], [hw - r, -hd + r, 3]];
+  for (const [cx, cy, q] of corners) for (let i = 0; i <= k; i++) {
+    const a = (q + i / k) * Math.PI / 2;
+    out.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]);
+  }
+  return out;
+}
 const LEAF = [[0xe5b43a, 6], [0xd99f2b, 3], [0xc9b848, 2], [0xb7652f, 2], [0x8f8a3a, 1]];
 
 const pickWeighted = (rng, list) => {
@@ -77,10 +96,11 @@ export function createGenerator(world, opts = {}) {
         const depth = rng.range(s.d[0], s.d[1]);
         const floors = Math.max(1, Math.round(rng.range(s.floors[0], s.floors[1])));
         const style = typeof s.style === 'function' ? s.style(rng) : s.style;
+        const palette = STYLE_PALETTE[style] ?? s.palette;
         const bld = {
           zc: z + w / 2, u: side * (uStart + depth / 2), side, hw: w / 2, hd: depth / 2,
           h: floors * s.floorH, floorH: s.floorH, bayW: rng.range(s.bay[0], s.bay[1]), style,
-          color: rng.pick(s.palette), seed: rng.next(), lit: rng.range(0.3, 0.72),
+          color: rng.pick(palette), seed: rng.next(), lit: rng.range(0.3, 0.72),
           front: row === 0, signs: !!s.signs, podium: s.podium && rng.chance(0.7),
           roofBits: rng.chance(0.65),
         };
@@ -98,19 +118,19 @@ export function createGenerator(world, opts = {}) {
     const H = d.height;
     switch (d.kind) {
       case 'shops':
-        if (row === 0) return { w: [8, 17], gap: [0, 0.4], d: [13, 19], floors: [3, 7], floorH: 3.5, bay: [2.6, 4.2], style: STYLE.SHOP, palette: PALETTE.shop, alley: [5, 8], signs: true };
+        if (row === 0) return { w: [8, 17], gap: [0, 0.4], d: [13, 19], floors: [3, 7], floorH: 3.5, bay: [2.6, 4.2], style: (r) => (r.chance(0.3) ? STYLE.BRICK : STYLE.SHOP), palette: PALETTE.shop, alley: [5, 8], signs: true };
         return {
           w: [14, 30], gap: [2, 7], d: [15, 24], floors: [4, 13 * H], floorH: 3.3, bay: [2.4, 3.8],
-          style: (r) => r.pick([STYLE.SHOP, STYLE.PLAIN, STYLE.PLAIN, STYLE.APARTMENT, STYLE.OFFICE]), palette: PALETTE.shop.concat(PALETTE.plain), alley: [6, 11],
+          style: (r) => pickWeighted(r, [[STYLE.SHOP, 1], [STYLE.PLAIN, 1.5], [STYLE.BRICK, 2.5], [STYLE.APARTMENT, 0.7], [STYLE.OFFICE, 1], [STYLE.PANEL, 1], [STYLE.RIBBON, 0.6]]), palette: PALETTE.shop.concat(PALETTE.plain), alley: [6, 11],
         };
       case 'towers':
         if (row === 0) return {
           w: [30, 52], gap: [9, 22], d: [26, 38], floors: [16 * H, 50 * H], floorH: 4, bay: [1.6, 2.8], lead: 6,
-          style: (r) => (r.chance(0.6) ? STYLE.GLASS : STYLE.OFFICE), palette: PALETTE.glass.concat(PALETTE.office), alley: [12, 20], podium: true,
+          style: (r) => pickWeighted(r, [[STYLE.GLASS, 4], [STYLE.OFFICE, 2.5], [STYLE.RIBBON, 2], [STYLE.PANEL, 1.5]]), palette: PALETTE.glass.concat(PALETTE.office), alley: [12, 20], podium: true,
         };
         return {
           w: [24, 48], gap: [10, 26], d: [24, 36], floors: [10 * H, 40 * H], floorH: 4, bay: [1.6, 3], lead: 10,
-          style: (r) => r.pick([STYLE.GLASS, STYLE.OFFICE, STYLE.OFFICE, STYLE.PLAIN]), palette: PALETTE.glass.concat(PALETTE.office), alley: [12, 22],
+          style: (r) => pickWeighted(r, [[STYLE.GLASS, 2], [STYLE.OFFICE, 2], [STYLE.PLAIN, 1], [STYLE.RIBBON, 1.5], [STYLE.PANEL, 1.5]]), palette: PALETTE.glass.concat(PALETTE.office), alley: [12, 22],
         };
       case 'apartments':
         if (row === 0) return { w: [22, 40], gap: [5, 10], d: [13, 16], floors: [2, 3], floorH: 3.8, bay: [3, 4.5], style: STYLE.SHOP, palette: PALETTE.shop, alley: [14, 20], signs: true };
@@ -135,6 +155,7 @@ export function createGenerator(world, opts = {}) {
     const props = new GeoBuilder({ aColor: 3, aProp: 4 });
     const leaves = new GeoBuilder({ aColor: 3, uv: 2 });
     const signs = new GeoBuilder({ uv: 2, aSign: 4 });
+    const brands = new GeoBuilder({ uv: 2, aSign: 4 });
 
     const riverAt = (z) => { const d = layout.districtAt(z); return d.kind === 'river' ? d : null; };
 
@@ -309,6 +330,7 @@ export function createGenerator(world, opts = {}) {
       props: props.empty ? null : props.build(z0),
       leaves: leaves.empty ? null : leaves.build(z0),
       signs: signs.empty ? null : signs.build(z0),
+      brands: brands.empty ? null : brands.build(z0),
     };
     return out;
 
@@ -317,89 +339,322 @@ export function createGenerator(world, opts = {}) {
       const t = T(bld.zc);
       const base = P(bld.zc, bld.u);
       const col = lin(bld.color);
-      const add = (c, hw, hd, h, y0, style, floorH, color = col) => {
-        const fc = (face, i, uv, w) => ({
-          aFacade: [uv[0], uv[1] + y0, w, face === 'top' ? -1 : style],
-          aBld: [bld.seed, floorH, bld.bayW, bld.lit],
-          aColor: color,
-        });
-        B.box([c[0], y0, c[2]], t, hw, hd, h - y0, fc);
-      };
+      const across = [t[1], -t[0]];
+      // a point offset from the base: a along the avenue, b across it
+      const at = (a, b) => [base[0] + t[0] * a + across[0] * b, 0, base[2] + t[1] * a + across[1] * b];
+      const fcFor = (style, floorH, y0, color = col) => (face, i, uv, w) => ({
+        aFacade: [uv[0], uv[1] + y0, w, face === 'top' ? -1 : style],
+        aBld: [bld.seed, floorH, bld.bayW, bld.lit],
+        aColor: color,
+      });
+      const add = (c, hw, hd, h, y0, style, floorH, color = col) => B.box([c[0], y0, c[2]], t, hw, hd, h - y0, fcFor(style, floorH, y0, color));
+      const shape = (c, outline, y0, h, style, floorH, opts = {}, color = col) => B.prism(c, t, outline, y0, h - y0, fcFor(style, floorH, y0, color), opts);
       const r = new Rng(Math.floor(bld.seed * 1e9));
-      const tall = !bld.far && (bld.style === STYLE.GLASS || bld.style === STYLE.OFFICE) && bld.h > 80 && bld.hw > 13 && bld.hd > 12;
-      if (tall && r.chance(0.6)) {
-        // a tower that steps back as it rises
+      const snap = (v) => Math.max(bld.floorH, Math.round(v / bld.floorH) * bld.floorH);
+
+      if (bld.style === STYLE.APARTMENT && !bld.far && bld.h > 30) { apartment(B, PR, SG, bld, at, add, r, col); return; }
+
+      // ---- the body
+      let top = bld.h, rhw = bld.hw, rhd = bld.hd, roofC = base, roofFlat = true;
+      const tall = !bld.far && bld.style !== STYLE.APARTMENT && bld.h > 45 && bld.hw > 11 && bld.hd > 10;
+      const towerStyle = bld.style;
+      if (bld.far) {
+        // the skyline band: mostly boxes, some cut corners and round drums for a varied silhouette
+        const k = r.next();
+        if (k < 0.2) shape(base, chamfer(bld.hw, bld.hd, Math.min(bld.hw, bld.hd) * 0.3), 0, bld.h, bld.style, bld.floorH);
+        else if (k < 0.32) shape(base, ellipse(bld.hw * 0.8, bld.hd * 0.8, 16), 0, bld.h, bld.style, bld.floorH, { smooth: true });
+        else add(base, bld.hw, bld.hd, bld.h, 0, bld.style, bld.floorH);
+        if (bld.h > 120 && r.chance(0.4)) spire(PR, base, bld.h, r.range(15, 30));
+      } else if (tall) {
         const y0 = bld.podium ? 13 : 0;
-        if (bld.podium) add([base[0] + bld.side * t[1] * 3, 0, base[2] - bld.side * t[0] * 3], bld.hw + 4, bld.hd + 3, 13, 0, STYLE.SHOP, 4.4, lin(0x8d8984));
-        const snap = (v) => Math.round(v / bld.floorH) * bld.floorH;
-        const t1 = snap(bld.h * r.range(0.5, 0.65)), t2 = snap(bld.h * r.range(0.78, 0.88));
-        add(base, bld.hw, bld.hd, t1, y0, bld.style, bld.floorH);
-        add(base, bld.hw - 2.6, bld.hd - 2.6, t2, t1, bld.style, bld.floorH);
-        add(base, bld.hw - 5.4, bld.hd - 5.4, bld.h, t2, bld.style, bld.floorH);
-      } else if (bld.podium) {
-        // a glazed podium a little wider than the tower that rises from it
-        {
-          // wider along the avenue and deeper away from it, never out over the pavement
-          add([base[0] + bld.side * t[1] * 3, 0, base[2] - bld.side * t[0] * 3], bld.hw + 4, bld.hd + 3, 13, 0, STYLE.SHOP, 4.4, lin(0x8d8984));
+        if (bld.podium) add(at(0, bld.side * 3), bld.hw + 4, bld.hd + 3, 13, 0, r.chance(0.5) ? STYLE.SHOP : STYLE.RIBBON, 4.4, lin(r.pick([0x8d8984, 0x3a4148, 0xc9c2b4])));
+        top = Math.max(bld.h, 50);
+        const kind = pickWeighted(r, [['box', 1.6], ['stepped', 1.8], ['chamfer', 1.5], ['round', 1.1], ['rounded', 1.4], ['taper', 1], ['twin', 0.9], ['ell', 0.8]]);
+        const st = kind === 'round' && towerStyle !== STYLE.GLASS ? (r.chance(0.6) ? STYLE.GLASS : STYLE.RIBBON) : towerStyle;
+        switch (kind) {
+          case 'stepped': {
+            const t1 = snap(top * r.range(0.5, 0.65)), t2 = snap(top * r.range(0.78, 0.88));
+            add(base, bld.hw, bld.hd, t1, y0, st, bld.floorH);
+            add(base, bld.hw - 2.6, bld.hd - 2.6, t2, t1, st, bld.floorH);
+            add(base, bld.hw - 5.4, bld.hd - 5.4, top, t2, st, bld.floorH);
+            rhw = bld.hw - 5.4; rhd = bld.hd - 5.4;
+            break;
+          }
+          case 'chamfer': {
+            const c = Math.min(bld.hw, bld.hd) * r.range(0.18, 0.34);
+            shape(base, chamfer(bld.hw, bld.hd, c), y0, top, st, bld.floorH);
+            rhw = bld.hw - c * 0.5; rhd = bld.hd - c * 0.5;
+            break;
+          }
+          case 'round': {
+            const R = Math.min(bld.hw, bld.hd) * 1.0;
+            const ex = r.range(1.0, 1.35);
+            shape(base, ellipse(R * Math.min(ex, bld.hw / R), R, 32), y0, top, st, bld.floorH, { smooth: true });
+            rhw = R * 0.7; rhd = R * 0.7;
+            break;
+          }
+          case 'rounded': {
+            shape(base, roundRect(bld.hw, bld.hd, Math.min(bld.hw, bld.hd) * r.range(0.25, 0.45)), y0, top, st, bld.floorH, { smooth: true });
+            rhw = bld.hw * 0.8; rhd = bld.hd * 0.8;
+            break;
+          }
+          case 'taper': {
+            const k = r.range(0.66, 0.8);
+            shape(base, rect(bld.hw, bld.hd), y0, top, st, bld.floorH, { topScale: k });
+            rhw = bld.hw * k; rhd = bld.hd * k;
+            break;
+          }
+          case 'twin': {
+            // two slim towers of different heights joined by a sky bridge
+            const hw2 = bld.hw * 0.36;
+            const h2 = snap(top * r.range(0.72, 0.88));
+            add(at(-bld.hw + hw2, 0), hw2, bld.hd, top, y0, st, bld.floorH);
+            add(at(bld.hw - hw2, 0), hw2, bld.hd, h2, y0, st, bld.floorH);
+            const yb = snap(h2 * 0.62);
+            add(base, bld.hw - hw2 * 1.6, bld.hd * 0.45, yb + bld.floorH * 2, yb, STYLE.RIBBON, bld.floorH, lin(0x9aa1a8));
+            roofC = at(-bld.hw + hw2, 0); rhw = hw2; rhd = bld.hd;
+            if (r.chance(0.5)) crown(PR, SG, at(bld.hw - hw2, 0), hw2, bld.hd, h2, 'frame', r);
+            break;
+          }
+          case 'ell': {
+            // an L: a slim slab along the street and a wing running back from one end
+            const hd1 = bld.hd * 0.5, wing = bld.hw * 0.42;
+            const sgn = r.chance(0.5) ? 1 : -1;
+            add(at(0, -bld.side * (bld.hd - hd1)), bld.hw, hd1, top, y0, st, bld.floorH);
+            const h2 = snap(top * r.range(0.6, 0.85));
+            add(at(sgn * (bld.hw - wing), bld.side * hd1 * 0.5), wing, bld.hd - hd1 * 0.5, h2, y0, st, bld.floorH);
+            roofC = at(0, -bld.side * (bld.hd - hd1)); rhd = hd1;
+            break;
+          }
+          default:
+            add(base, bld.hw, bld.hd, top, y0, st, bld.floorH);
         }
-        add(base, bld.hw, bld.hd, Math.max(bld.h, 40), 13, bld.style, bld.floorH);
+        // the crown
+        const cr = top > 75
+          ? pickWeighted(r, [['flat', 2], ['spire', 1], ['pyramid', 0.9], ['slant', 1], ['frame', 1.3], ['helipad', 1], ['sign', 1.8], ['band', 1]])
+          : pickWeighted(r, [['flat', 2], ['sign', 1.5], ['band', 1]]);
+        roofFlat = crown(PR, SG, roofC, rhw, rhd, top, cr, r, st, bld, t) !== false;
       } else {
-        add(base, bld.hw, bld.hd, bld.h, 0, bld.style, bld.floorH);
+        // mid-rise: some with a setback top floor, some L-shaped, cornices on the older ones
+        const k = r.next();
+        if (k < 0.18 && bld.hw > 9 && bld.hd > 9 && bld.h > 12) {
+          const hd1 = bld.hd * 0.55;
+          add(at(0, -bld.side * (bld.hd - hd1)), bld.hw, hd1, bld.h, 0, bld.style, bld.floorH);
+          add(at(bld.hw * 0.5, bld.side * hd1 * 0.4), bld.hw * 0.5, bld.hd - hd1 * 0.6, snap(bld.h * r.range(0.55, 0.85)), 0, bld.style, bld.floorH);
+          roofC = at(0, -bld.side * (bld.hd - hd1)); rhd = hd1;
+        } else if (k < 0.4 && bld.h > 12) {
+          const hSet = snap(bld.h - bld.floorH * (1 + r.int(0, 1)));
+          add(base, bld.hw, bld.hd, hSet, 0, bld.style, bld.floorH);
+          add(at(0, bld.side * 1.5), bld.hw - 1.8, bld.hd - 2.4, bld.h, hSet, bld.style, bld.floorH);
+          rhw = bld.hw - 1.8; rhd = bld.hd - 2.4; roofC = at(0, bld.side * 1.5);
+        } else if (k < 0.52 && bld.hw > 8 && bld.hd > 8 && !bld.signs) {
+          shape(base, chamfer(bld.hw, bld.hd, Math.min(bld.hw, bld.hd) * 0.25), 0, bld.h, bld.style, bld.floorH);
+          rhw *= 0.85; rhd *= 0.85;
+        } else {
+          add(base, bld.hw, bld.hd, bld.h, 0, bld.style, bld.floorH);
+        }
+        if (bld.style === STYLE.BRICK || bld.style === STYLE.SHOP || bld.style === STYLE.PLAIN) {
+          // a cornice round the roof and a band over the shop floor
+          const tone = lin(r.pick([0xd8d2c6, 0xbdb6aa, 0x9c968c, 0x50565c]));
+          const fc = () => ({ aColor: tone, aProp: [0, 0.85, 0, 0] });
+          PR.box([roofC[0], top - 0.35, roofC[2]], t, rhw + 0.25, rhd + 0.25, 0.45, fc);
+          if (bld.floorH > 3 && r.chance(0.6)) PR.box([base[0], bld.floorH - 0.15, base[2]], t, bld.hw + 0.15, bld.hd + 0.15, 0.3, fc, { skip: ['top'] });
+        }
+        if (!bld.signs && bld.h > 14 && r.chance(0.3)) crown(PR, SG, roofC, rhw, rhd, top, 'sign', r, bld.style, bld, t);
       }
-      const top = bld.podium ? Math.max(bld.h, 40) : bld.h;
-      if (bld.style === STYLE.APARTMENT && !bld.far && bld.h > 30) apartmentTop(B, SG, bld, base, t, top, r, add, col);
-      if (bld.roofBits && !bld.far) {
+
+      if (roofFlat && bld.roofBits && !bld.far) {
         // plant rooms and water tanks on the roof
         const n = 1 + r.int(0, 2);
         for (let i = 0; i < n; i++) {
-          const ox = r.range(-0.5, 0.5) * bld.hw, oy = r.range(-0.5, 0.5) * bld.hd;
-          const c = [base[0] + t[0] * ox + t[1] * oy, 0, base[2] + t[1] * ox - t[0] * oy];
+          const ox = r.range(-0.5, 0.5) * rhw, oy = r.range(-0.5, 0.5) * rhd;
+          const c = [roofC[0] + t[0] * ox + across[0] * oy, 0, roofC[2] + t[1] * ox + across[1] * oy];
           const fc = (face) => ({ aFacade: [0, 0, 1, face === 'top' ? -1 : STYLE.PLAIN], aBld: [bld.seed, 99, 99, 0], aColor: lin(0x9a968f) });
-          B.box([c[0], top, c[2]], t, r.range(2, Math.min(7, bld.hw * 0.4)), r.range(2, Math.min(6, bld.hd * 0.4)), r.range(2.2, 4.5), fc);
+          B.box([c[0], top, c[2]], t, r.range(2, Math.min(7, Math.max(2.1, rhw * 0.4))), r.range(2, Math.min(6, Math.max(2.1, rhd * 0.4))), r.range(2.2, 4.5), fc);
         }
       }
-      if (top > 110) {
+      if (top > 110 && !bld.far) {
         // aviation warning lights on the corners
         for (const [a, b] of [[1, 1], [-1, -1]]) {
-          const c = [base[0] + t[0] * a * (bld.hw - 0.6) + t[1] * b * (bld.hd - 0.6), top, base[2] + t[1] * a * (bld.hw - 0.6) - t[0] * b * (bld.hd - 0.6)];
+          const c = [roofC[0] + t[0] * a * (rhw - 0.6) + across[0] * b * (rhd - 0.6), top, roofC[2] + t[1] * a * (rhw - 0.6) + across[1] * b * (rhd - 0.6)];
           PR.box(c, t, 0.35, 0.35, 0.6, () => ({ aColor: lin(0x601010), aProp: [GLOW.AVIATION, 0.4, 0, bld.seed] }));
         }
-      }
-      if (top > 70 && bld.style === STYLE.GLASS && r.chance(0.5)) {
-        // a lit crown band
-        const fc = () => ({ aColor: lin(0xd8e6ff), aProp: [GLOW.SOFT, 0.3, 0, 0] });
-        PR.box([base[0], top - 1.2, base[2]], t, bld.hw + 0.05, bld.hd + 0.05, 0.6, fc, { skip: ['top'] });
       }
       if (bld.signs) shopSigns(SG, PR, bld, base, t, r);
     }
 
-    function apartmentTop(B, SG, bld, base, t, top, r, add, col) {
-      // a parapet round the roof and two lift towers with a little gable over each
-      const fc = (face, i, uv, w) => ({ aFacade: [uv[0], uv[1] + top, w, face === 'top' ? -1 : STYLE.PLAIN], aBld: [bld.seed, 99, 99, 0], aColor: col });
-      B.box([base[0], top, base[2]], t, bld.hw, bld.hd, 1.2, fc, { skip: ['top'] });
-      for (const a of [-0.3, 0.3]) {
-        const c = [base[0] + t[0] * a * bld.hw * 2, top, base[2] + t[1] * a * bld.hw * 2];
-        const fl = (face, i, uv, w) => ({ aFacade: [uv[0], uv[1] + top, w, face === 'top' ? -1 : STYLE.PLAIN], aBld: [bld.seed, 99, 99, 0], aColor: col });
-        B.box(c, t, 3.2, bld.hd * 0.55, 4.2, fl);
-        const accent = lin(r.pick([0x5a7fa8, 0x9a5a4a, 0x4f7a6a, 0x8a8a8a]));
-        const fa = (face, i, uv, w) => ({ aFacade: [uv[0], uv[1] + top + 4.2, w, -1], aBld: [bld.seed, 99, 99, 0], aColor: accent });
-        B.box([c[0], top + 4.2, c[2]], t, 3.5, bld.hd * 0.6, 0.6, fa);
+    function spire(PR, c, top, h) {
+      const geo = new THREE.CylinderGeometry(0.12, 0.7, h, 8);
+      PR.geometry(geo, new THREE.Matrix4().makeTranslation(c[0], top + h / 2, c[2]), { aColor: lin(0xb8bcc0), aProp: [0, 0.3, 0.9, 0] });
+      PR.box([c[0], top + h, c[2]], [1, 0], 0.25, 0.25, 0.5, () => ({ aColor: lin(0x601010), aProp: [GLOW.AVIATION, 0.4, 0, c[0] * 0.01] }));
+    }
+
+    /** Puts a crown on a roof: returns false if the roof is no longer flat. */
+    function crown(PR, SG, c, rhw, rhd, top, kind, r, style = STYLE.GLASS, bld = null, t = [0, 1]) {
+      const across = [t[1], -t[0]];
+      const at = (a, b, y) => [c[0] + t[0] * a + across[0] * b, y, c[2] + t[1] * a + across[1] * b];
+      const metal = lin(0xa8adb2);
+      switch (kind) {
+        case 'spire':
+          spire(PR, c, top, Math.min(45, top * r.range(0.14, 0.24)));
+          return true;
+        case 'pyramid': {
+          const fc = (face, i, uv, w) => ({ aFacade: [uv[0], uv[1] + top, w, face === 'top' ? -1 : STYLE.GLASS], aBld: [bld.seed, 4, bld.bayW, bld.lit * 0.5], aColor: lin(0x6d7680) });
+          buildings.prism(c, t, rect(rhw, rhd), top, Math.min(rhw, rhd) * r.range(1.0, 1.6), fc, { topScale: 0.04 });
+          return false;
+        }
+        case 'slant': {
+          // the facade carries on up into a roof sloping toward or away from the avenue
+          const rise = Math.min(rhw, rhd) * r.range(0.6, 1.1);
+          const dir = r.chance(0.5) ? 1 : -1;
+          const fc = (face, i, uv, w) => ({ aFacade: [uv[0], uv[1] + top, w, face === 'top' ? -1 : style], aBld: [bld.seed, bld.floorH, bld.bayW, bld.lit], aColor: lin(bld.color) });
+          buildings.prism(c, t, rect(rhw, rhd), top, rise, fc, { topY: (a) => top + 0.5 + rise * (0.5 + 0.5 * dir * a / rhw) });
+          return false;
+        }
+        case 'frame': {
+          // an open lattice crown that lights up after dark
+          const fh = r.range(7, 14);
+          const glow = lin(r.pick([0xe6f0ff, 0xbfe6ff, 0xffe0b0, 0xd0ffe8]));
+          const lit = () => ({ aColor: glow, aProp: [GLOW.SOFT, 0.3, 0.5, 0] });
+          const post = () => ({ aColor: metal, aProp: [0, 0.4, 0.8, 0] });
+          for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) PR.box(at(a * (rhw - 0.3), b * (rhd - 0.3), top), t, 0.3, 0.3, fh, post);
+          for (const y of [top + fh * 0.5, top + fh - 0.3]) {
+            PR.box(at(0, rhd - 0.3, y), t, rhw, 0.15, 0.3, lit);
+            PR.box(at(0, -rhd + 0.3, y), t, rhw, 0.15, 0.3, lit);
+            PR.box(at(rhw - 0.3, 0, y), t, 0.15, rhd, 0.3, lit);
+            PR.box(at(-rhw + 0.3, 0, y), t, 0.15, rhd, 0.3, lit);
+          }
+          for (let a = -rhw + 3; a < rhw - 1; a += 3) PR.box(at(a, rhd - 0.3, top), t, 0.08, 0.08, fh, post);
+          return true;
+        }
+        case 'helipad': {
+          const R = Math.min(rhw, rhd) * 0.8;
+          const pad = new THREE.CylinderGeometry(R, R, 0.4, 24);
+          PR.geometry(pad, new THREE.Matrix4().makeTranslation(...at(0, 0, top + 0.2)), { aColor: lin(0x3a3c3e), aProp: [0, 0.9, 0, 0] });
+          const white = () => ({ aColor: lin(0xe8e8e2), aProp: [0, 0.7, 0, 0] });
+          PR.box(at(-R * 0.3, 0, top + 0.4), t, 0.35, R * 0.45, 0.04, white);
+          PR.box(at(R * 0.3, 0, top + 0.4), t, 0.35, R * 0.45, 0.04, white);
+          PR.box(at(0, 0, top + 0.4), t, R * 0.3, 0.35, 0.04, white);
+          for (let i = 0; i < 12; i++) {
+            const a = (i / 12) * Math.PI * 2;
+            PR.box(at(Math.cos(a) * R * 0.95, Math.sin(a) * R * 0.95, top + 0.4), t, 0.15, 0.15, 0.12, () => ({ aColor: lin(i % 2 ? 0x7dff9a : 0xffd060), aProp: [GLOW.SOFT, 0.3, 0, 0] }));
+          }
+          return false;
+        }
+        case 'band': {
+          // a lit band of glass just under the roof line
+          const fc = () => ({ aColor: lin(r.pick([0xd8e6ff, 0xffe6c0, 0xc8fff0])), aProp: [GLOW.SOFT, 0.3, 0, 0] });
+          PR.box([c[0], top - 1.4, c[2]], t, rhw + 0.06, rhd + 0.06, 0.7, fc, { skip: ['top'] });
+          return true;
+        }
+        case 'sign': {
+          // a company name standing on the roof, facing the avenue (lit after dark), on a steel frame
+          const width = Math.min(rhw * 2 * 0.85, 34);
+          const h = width / 4.2;
+          const side = bld ? bld.side : 1;
+          const face = -side;                                     // toward the avenue
+          const b0 = face * (rhd - 0.8);
+          const uvr = brandUV(r.int(0, COMPANY_COUNT - 1));
+          const n = [across[0] * face, 0, across[1] * face];
+          const L = width / 2 * face, R = -width / 2 * face;      // left and right as seen from the avenue
+          const y0 = top + 1.2;
+          const p = (a, y) => at(a, b0, y);
+          const ph = r.next();
+          brands.orientedQuad([p(L, y0), p(R, y0), p(R, y0 + h), p(L, y0 + h)], n, (i) => ({
+            uv: [[uvr[0], uvr[1]], [uvr[2], uvr[1]], [uvr[2], uvr[3]], [uvr[0], uvr[3]]][i], aSign: [ph, 1.6, 0, 0],
+          }));
+          // double-faced, so it reads from behind too
+          const q = (a, y) => at(a, b0 - face * 0.25, y);
+          brands.orientedQuad([q(R, y0), q(L, y0), q(L, y0 + h), q(R, y0 + h)], [-n[0], 0, -n[2]], (i) => ({
+            uv: [[uvr[0], uvr[1]], [uvr[2], uvr[1]], [uvr[2], uvr[3]], [uvr[0], uvr[3]]][i], aSign: [ph, 1.6, 0, 0],
+          }));
+          const post = () => ({ aColor: lin(0x55595e), aProp: [0, 0.6, 0.7, 0] });
+          for (let a = -width / 2 + 1; a <= width / 2 - 1; a += Math.max(3, width / 6)) PR.box(at(a, b0 - face * 0.3, top), t, 0.08, 0.08, y0 + h * 0.8 - top, post);
+          PR.box(at(0, b0 - face * 0.3, y0 + h * 0.3), t, width / 2, 0.06, 0.08, post);
+          return true;
+        }
+        default:
+          return true;
       }
-      // the block number on both end walls, as every Korean apartment block wears it
+    }
+
+    /** A Korean apartment block: a slab stepping in height, or a cross-shaped tower; roofs, stripes, brand, number. */
+    function apartment(B, PR, SG, bld, at, add, r, col) {
+      const t = T(bld.zc);
+      const accent = lin(r.pick([0x5a7fa8, 0x9a5a4a, 0x4f7a6a, 0x8a8a8a, 0xb07a3a, 0x3d5f8c]));
+      const accent2 = lin(r.pick([0xd8c9a8, 0x9fb7c9, 0xc9a08a, 0xb5c4a6]));
+      const brand = BRAND.apartmentStart + Math.floor(bld.seed * 997) % APT_BRAND_COUNT;
+      const tower = bld.hw > 22 && r.chance(0.3);
+      const parts = [];
+      if (tower) {
+        // a cross plan: two slabs crossing, a little taller
+        const h = Math.round((bld.h * 1.15) / bld.floorH) * bld.floorH;
+        const a = Math.min(bld.hw, 13), d = Math.min(bld.hd, 6.5);
+        add(at(0, 0), a, d, h, 0, STYLE.APARTMENT, bld.floorH);
+        add(at(0, 0), d, Math.min(a, bld.hd * 1.7), h, 0, STYLE.APARTMENT, bld.floorH);
+        parts.push({ a0: 0, hw: a, hd: d, top: h, ends: true }, { a0: 0, hw: d, hd: Math.min(a, bld.hd * 1.7), top: h, ends: false, rot: true });
+      } else {
+        // a slab of two or three sections; the ends often a few floors lower
+        const n = bld.hw > 30 ? 3 : 2;
+        const seg = (bld.hw * 2) / n;
+        for (let i = 0; i < n; i++) {
+          const a0 = -bld.hw + seg * (i + 0.5);
+          const drop = i === 0 || i === n - 1 ? r.int(0, 4) : 0;
+          const top = Math.max(bld.floorH * 6, bld.h - drop * bld.floorH);
+          add(at(a0, 0), seg / 2 + 0.01, bld.hd, top, 0, STYLE.APARTMENT, bld.floorH);
+          parts.push({ a0, hw: seg / 2, hd: bld.hd, top, ends: i === 0 ? -1 : i === n - 1 ? 1 : 0 });
+        }
+      }
+      const fcRoof = (y) => (face, i, uv, w) => ({ aFacade: [uv[0], uv[1] + y, w, face === 'top' ? -1 : STYLE.PLAIN], aBld: [bld.seed, 99, 99, 0], aColor: col });
+      const tall = parts.reduce((m, p) => (p.top > m.top ? p : m), parts[0]);
+      for (const p of parts) {
+        const c = at(p.a0, 0);
+        const hw = p.rot ? p.hw : p.hw, hd = p.hd;
+        B.box([c[0], p.top, c[2]], t, hw, hd, 1.2, fcRoof(p.top), { skip: ['top'] });
+      }
+      // lift towers with a little pitched roof on the tallest section
+      for (const a of tower ? [0] : [-0.45, 0.45]) {
+        const c = at(tall.a0 + a * tall.hw, 0);
+        B.box([c[0], tall.top, c[2]], t, 3.2, Math.min(tall.hd, 7) * 0.55, 4.2, fcRoof(tall.top));
+        const fa = (face, i, uv, w) => ({ aFacade: [uv[0], uv[1] + tall.top + 4.2, w, -1], aBld: [bld.seed, 99, 99, 0], aColor: accent });
+        B.prism(c, t, rect(3.6, Math.min(tall.hd, 7) * 0.62), tall.top + 4.2, 2.2, fa, { topScale: 0.15 });
+      }
+      // a decorative roof frame on some
+      if (r.chance(0.45)) {
+        const post = () => ({ aColor: accent2, aProp: [0, 0.7, 0.2, 0] });
+        const c = at(tall.a0, 0);
+        const fh = 3.5;
+        for (const a of [-1, 1]) PR.box([c[0] + t[0] * a * (tall.hw - 0.5), tall.top + 1.2, c[2] + t[1] * a * (tall.hw - 0.5)], t, 0.3, tall.hd, fh, post);
+        PR.box([c[0], tall.top + 1.2 + fh, c[2]], t, tall.hw, tall.hd + 0.3, 0.4, post);
+      }
+      // end walls: the brand and the block number up top, and two slanting stripes of colour below
       const num = 101 + Math.floor(bld.seed * 30);
-      const uvr = numberUV(num);
-      for (const dir of [1, -1]) {
+      const uvN = numberUV(num), uvB = brandUV(brand);
+      const ends = tower ? [{ p: parts[0], dir: 1 }, { p: parts[0], dir: -1 }] : [{ p: parts[0], dir: -1 }, { p: parts[parts.length - 1], dir: 1 }];
+      for (const { p, dir } of ends) {
         const n = [t[0] * dir, 0, t[1] * dir];
-        const off = bld.hw + 0.06;
-        const across = [t[1], 0, -t[0]];
-        const y0 = top - 6.5, y1 = top - 2.3;
-        const half = 3.6;
-        // reads left to right from outside: viewer's right is across * dir
-        const L = -half * dir, R = half * dir;
-        const P2 = (a, y) => [base[0] + n[0] * off + across[0] * a, y, base[2] + n[2] * off + across[2] * a];
-        SG.orientedQuad([P2(L, y0), P2(R, y0), P2(R, y1), P2(L, y1)], n, (i) => ({
-          uv: [[uvr[0], uvr[1]], [uvr[2], uvr[1]], [uvr[2], uvr[3]], [uvr[0], uvr[3]]][i], aSign: [0, 0.35, 1, 0],
+        const off = p.hw + 0.06;
+        const acr = [t[1], 0, -t[0]];
+        const E = (b, y, o = 0) => {
+          const c = at(p.a0, 0);
+          return [c[0] + n[0] * (off + o) + acr[0] * b, y, c[2] + n[2] * (off + o) + acr[2] * b];
+        };
+        const quad = (L, R, y0, y1, uvr, bright) => SG.orientedQuad([E(L, y0), E(R, y0), E(R, y1), E(L, y1)], n, (i) => ({
+          uv: [[uvr[0], uvr[1]], [uvr[2], uvr[1]], [uvr[2], uvr[3]], [uvr[0], uvr[3]]][i], aSign: [0, bright, 1, 0],
         }));
+        quad(-3.6 * dir, 3.6 * dir, p.top - 6.5, p.top - 2.3, uvN, 0.35);
+        const bw = Math.min(p.hd * 0.85, 9);
+        const by = p.top - 12;
+        brands.orientedQuad([E(-bw * dir, by), E(bw * dir, by), E(bw * dir, by + bw / 2.1), E(-bw * dir, by + bw / 2.1)], n, (i) => ({
+          uv: [[uvB[0], uvB[1]], [uvB[2], uvB[1]], [uvB[2], uvB[3]], [uvB[0], uvB[3]]][i], aSign: [0, 0.25, 0, 0],
+        }));
+        // stripes: parallelograms across the end wall
+        const s0 = p.top * r.range(0.25, 0.4), rise = p.top * 0.22;
+        for (const [k, colr, thick] of [[0, accent, 4.5], [1, accent2, 1.4]]) {
+          const y = s0 + k * 5.6;
+          const hd = p.hd;
+          PR.orientedQuad([E(-hd, y, 0.02), E(hd, y + rise, 0.02), E(hd, y + rise + thick, 0.02), E(-hd, y + thick, 0.02)], n, { aColor: colr, aProp: [0, 0.8, 0, 0] });
+        }
       }
     }
 
