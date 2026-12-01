@@ -47,11 +47,13 @@ Press **Q** or use the gear button to pick a preset; the choice is remembered in
 |---|---|---|---|---|---|---|---|
 | Low | 1080p | off | off | lamp streaks | 1024 | 1.3 km | ~190 / ~190 fps |
 | Medium | 1440p | MSAA 4× | off | lamp streaks | 2048 | 1.7 km | ~112 / ~112 fps |
-| High | 1440p | MSAA 4× | GTAO ½ res | + screen-space | 4096 | 2.2 km | ~81 / ~69 fps |
-| Ultra | 1440p | MSAA 4× | GTAO ½ res | + screen-space | 4096 | 2.6 km, more traffic and people | ~75 / ~65 fps |
+| High | 1440p | MSAA 4× | GTAO ½ res | + screen-space | 4096 | 2.2 km | ~81 / ~62 fps |
+| Ultra | 1440p | MSAA 4× | GTAO ½ res | + screen-space | 4096 | 2.6 km, more traffic and people | ~69 / ~61 fps |
 | Auto (default) | starts at High, lowers resolution then AO if it can't hold 60 fps |
 
-Screen-space reflections are only traced while the streets are wet.
+Screen-space reflections are only traced while the streets are wet. Figures are director-mode medians over
+16 s. On High and Ultra in the rain, the Leading camera's stretches dip to ~48 fps; Auto lowers the
+resolution there.
 
 Single settings can be overridden in the URL for tuning, e.g. `?q=ultra&ao=1&shadowSize=2048`.
 
