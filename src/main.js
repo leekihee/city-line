@@ -15,6 +15,8 @@ import { START_Z } from './world/config.js';
 import { createCity } from './city/index.js';
 import { createTraffic } from './vehicles/traffic.js';
 import { createPeople } from './people/people.js';
+import * as signals from './world/signals.js';
+const { signalTime } = signals;
 import { createMirrors } from './vehicles/mirrors.js';
 import { createDirector, SHOTS } from './camera/director.js';
 import { createAudio } from './audio/audio.js';
@@ -95,7 +97,7 @@ async function boot() {
   city.materials.ssrOn.value = post.ssrOn ? 1 : 0;
   const audio = createAudio();
 
-  const state = { s: road.sOfZ(START_Z), speed: CRUISE, time: 0, timeScale: 1, throttle: 0, lastFov: 0, fade: 0, fading: false, envRain: 0 };
+  const state = { s: road.sOfZ(START_Z), speed: CRUISE, cruise: CRUISE, time: 0, timeScale: 1, throttle: 0, lastFov: 0, fade: 0, fading: false, envRain: 0 };
   let controls = null;
 
   function heroAt() {
@@ -121,10 +123,12 @@ async function boot() {
     state.time += dt;
     const throttle = controls?.throttle ?? 0;
     state.throttle = throttle;
-    if (throttle) state.speed = clamp(state.speed + throttle * 4 * dt, 0, MAX_SPEED);
+    if (throttle) state.cruise = clamp(state.cruise + throttle * 4 * dt, 0, MAX_SPEED);
+    signalTime.value = state.time;
+    state.speed = traffic.driveHero(dt, state.s, state.speed, state.cruise);
     state.s += state.speed * dt;
     const z = heroAt();
-    traffic.update(dt, state.s, state.speed, state.time);
+    traffic.update(dt, state.s, state.speed, state.time, state.cruise);
     people.update(dt, state.s);
     const h = traffic.heroState;
     let camTrue = director.frame(h, dt, origin.z);
@@ -176,7 +180,7 @@ async function boot() {
     }
   }
   const z0 = heroAt();
-  traffic.reset(state.s, state.speed);
+  traffic.reset(state.s, state.speed, state.cruise);
   people.reset(state.s);
   await waitForCity(z0);
   director.start({ ...traffic.heroState, s: state.s, speed: state.speed }, params.get('cam') && SHOTS.includes(params.get('cam')) ? params.get('cam') : 'drone');
@@ -264,7 +268,7 @@ async function boot() {
       if (w) { weather.setMode(w); weather.settle(tod.t); }
       if (s !== null) state.s = s;
       const z = heroAt();
-      traffic.reset(state.s, state.speed);
+      traffic.reset(state.s, state.speed, state.cruise);
       people.reset(state.s);
       await waitForCity(z);
       director.start(traffic.heroState, shot, side !== undefined ? { side } : {});
@@ -285,7 +289,7 @@ async function boot() {
       fps: Math.round(1000 / (recent.reduce((a, b) => a + b, 0) / Math.max(1, recent.length))),
       drawCalls: renderer.info.render.drawCalls, triangles: renderer.info.render.triangles, chunks: city.chunkCount,
     }),
-    layout, road, renderer, scene, camera, tod, traffic, director,
+    layout, road, renderer, scene, camera, tod, traffic, director, signals,
   });
 
   renderer.setAnimationLoop(loop);

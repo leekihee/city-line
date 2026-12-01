@@ -12,6 +12,7 @@ import {
   LANE_W, LANES, MEDIAN, ROAD_HALF, LAMP_SPACING, CROSS_HALF, WALK_OUT,
 } from '../world/config.js';
 import { g } from '../render/globals.js';
+import { signalTime, PERIOD, PHASE, OFFSET_STEPS } from '../world/signals.js';
 
 export const STYLE = { GLASS: 0, APARTMENT: 1, SHOP: 2, OFFICE: 3, PLAIN: 4, RIBBON: 5, BRICK: 6, PANEL: 7, BLANK: 8 };
 export const GROUND = { AVENUE: 0, WALK: 1, KERB: 2, CROSS: 3, PLAZA: 4, LAWN: 5, PARK: 6, CONCRETE: 7, CROSSWALK: 8 };
@@ -371,11 +372,17 @@ export function createCityMaterials({ atmosphere, textures, ssr = false }) {
     m.roughnessNode = pr.y;
     m.metalnessNode = pr.z;
     const blink = step(0.5, fract(time.mul(0.75).add(pr.w)));
-    // Traffic signals: every head runs the same cycle, the avenue mostly green. aProp.w = which lamp (0 green, 1 amber, 2 red).
-    const cycle = fract(time.div(34));
-    const sig = floor(pr.w.add(0.5));
-    const litNow = select(sig.lessThan(0.5), cycle.lessThan(0.72),
-      select(sig.lessThan(1.5), cycle.greaterThanEqual(0.72).and(cycle.lessThan(0.8)), cycle.greaterThanEqual(0.8)));
+    // Traffic signals, on the clock the drivers obey (world/signals.js). aProp.w packs the junction's offset,
+    // whether the head faces the cross street, and which lamp: offset * 8 + cross * 4 + lamp (0 green, 1 amber, 2 red).
+    const code = floor(pr.w.add(0.5));
+    const off = floor(code.div(8));
+    const crossHead = floor(code.sub(off.mul(8)).div(4));
+    const sig = code.sub(off.mul(8)).sub(crossHead.mul(4));
+    const cycle = fract(signalTime.div(PERIOD).sub(off.div(OFFSET_STEPS)));
+    const inR = (a, b) => cycle.greaterThanEqual(a).and(cycle.lessThan(b));
+    const greenNow = select(crossHead.greaterThan(0.5), inR(PHASE.CROSS_GREEN, PHASE.CROSS_AMBER), cycle.lessThan(PHASE.AV_AMBER));
+    const amberNow = select(crossHead.greaterThan(0.5), inR(PHASE.CROSS_AMBER, PHASE.ALL_RED_2), inR(PHASE.AV_AMBER, PHASE.ALL_RED_1));
+    const litNow = select(sig.lessThan(0.5), greenNow, select(sig.lessThan(1.5), amberNow, greenNow.or(amberNow).not()));
     const glow = select(isK(1), lampWarm.mul(u.lamps.mul(9).add(0.05)),
       select(isK(2), C(0xff2a1a).mul(blink).mul(u.lamps.mul(30).add(2)),
         select(isK(3), col.mul(select(litNow, float(14), float(0.04))),

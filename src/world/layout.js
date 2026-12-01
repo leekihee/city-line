@@ -115,6 +115,17 @@ export function createLayout(seed) {
     return streets.find((s) => s > z) ?? null;
   }
 
+  /** The first cross street strictly beyond z in direction dir (+1 / -1), or null. */
+  function streetBeyond(z, dir) {
+    ensure(z + 800);
+    let lo = 0, hi = streets.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (streets[m] <= z) lo = m + 1; else hi = m; }
+    if (dir > 0) return lo < streets.length ? streets[lo] : null;
+    let i = lo - 1;
+    while (i >= 0 && streets[i] >= z) i--;
+    return i >= 0 ? streets[i] : null;
+  }
+
   /** The river (if any) whose span covers or is near z. */
   function riverNear(z, reach = 0) {
     for (const d of districtsIn(z - reach - 600, z + reach + 1)) {
@@ -123,5 +134,5 @@ export function createLayout(seed) {
     return null;
   }
 
-  return { districtAt, districtsIn, streetsIn, nextStreet, riverNear, ensure };
+  return { districtAt, districtsIn, streetsIn, nextStreet, streetBeyond, riverNear, ensure };
 }

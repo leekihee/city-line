@@ -6,6 +6,7 @@ import { Rng, hash32, hashFloat } from '../core/rng.js';
 import { lin } from '../core/math.js';
 import { GeoBuilder } from './builder.js';
 import { STYLE, GROUND, GLOW } from './materials.js';
+import { offsetFor } from '../world/signals.js';
 import { signUV, ATLAS, numberUV, brandUV, COMPANY_COUNT, APT_BRAND_COUNT, BRAND } from './signs.js';
 import {
   CHUNK_LEN, ROAD_HALF, KERB_H, WALK_OUT, LOT_START, CITY_HALF_W, FAR_HALF_W, LAMP_SPACING, LAMP_U,
@@ -730,7 +731,12 @@ export function createGenerator(world, opts = {}) {
     }
 
     function signals(PR, sz) {
-      // Korean horizontal signal heads on mast arms, on the far side of the junction for each direction.
+      // Korean horizontal signal heads on mast arms, on the far side of the junction for each direction, and
+      // a smaller head on each pole for the cross street. They run on the junction's own offset (world/signals.js).
+      const off = offsetFor(sz);
+      const cols = [0xff2414, 0xffa400, 0x16ffb0];
+      const idx = [2, 1, 0];
+      const code = (k, cross) => off * 8 + (cross ? 4 : 0) + idx[k];
       for (const dir of [1, -1]) {
         const z = sz + dir * (CROSS_HALF + 1.5);
         const side = -dir;                                    // right-hand kerb of traffic travelling `dir`
@@ -746,13 +752,21 @@ export function createGenerator(world, opts = {}) {
           const hc = P(z, side * (ROAD_HALF + 0.9 - reach), 5.55);
           PR.box(hc, t, 0.2, 0.75, 0.42, () => ({ aColor: lin(0x1a1c1e), aProp: [0, 0.6, 0.2, 0] }));
           // lamps face oncoming traffic, i.e. toward -dir
-          const cols = [0xff2414, 0xffa400, 0x16ffb0];
-          const idx = [2, 1, 0];
           for (let k = 0; k < 3; k++) {
-            const off = (k - 1) * 0.47 * side;
-            const lc = P(z - dir * 0.22, side * (ROAD_HALF + 0.9 - reach) + off, 5.62);
-            PR.box(lc, t, 0.04, 0.17, 0.28, () => ({ aColor: lin(cols[k]), aProp: [GLOW.SIGNAL, 0.3, 0, idx[k]] }));
+            const o = (k - 1) * 0.47 * side;
+            const lc = P(z - dir * 0.22, side * (ROAD_HALF + 0.9 - reach) + o, 5.62);
+            PR.box(lc, t, 0.04, 0.17, 0.28, () => ({ aColor: lin(cols[k]), aProp: [GLOW.SIGNAL, 0.3, 0, code(k, false)] }));
           }
+        }
+        // the cross street's head, on the pole's road side, facing the cross traffic that comes from across the avenue
+        const tc = [f.tz, -f.tx];                             // +u
+        const face = -side;                                   // the head looks toward -side in u
+        const uh = side * (ROAD_HALF + 0.9) + face * 0.3;
+        const hc = P(z, uh, 4.3);
+        PR.box(hc, tc, 0.16, 0.6, 0.34, () => ({ aColor: lin(0x1a1c1e), aProp: [0, 0.6, 0.2, 0] }));
+        for (let k = 0; k < 3; k++) {
+          const lc = P(z + (k - 1) * 0.37 * face, uh + face * 0.18, 4.36);
+          PR.box(lc, tc, 0.035, 0.13, 0.22, () => ({ aColor: lin(cols[k]), aProp: [GLOW.SIGNAL, 0.3, 0, code(k, true)] }));
         }
       }
     }

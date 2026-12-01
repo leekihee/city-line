@@ -12,7 +12,9 @@ head and tail lights.
 Towers come square, stepped, chamfered, round, tapered, twinned or L-shaped, under spires, glass
 pyramids, sloping roofs, lit lattice crowns, helipads and company names (all invented); facades are
 glass, ribbon windows, precast grids, staggered panels or red brick. Apartment blocks step down at the
-ends and carry their brand, block number and painted stripes. People walk the pavements, and some
+ends and carry their brand, block number and painted stripes. Traffic keeps to the lights: queues form at
+red, the side streets cross on their green and people cross on the zebras; the junctions are timed as a
+loose green wave, so the drive mostly flows and now and then waits. People walk the pavements, and some
 evenings it rains: the streets wet and mirror the lamps, umbrellas go up, and from the driver's seat the
 wipers sweep the windscreen.
 

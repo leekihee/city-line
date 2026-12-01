@@ -146,9 +146,11 @@ export function createDirector({ camera, world }) {
     frame(h, dt, originZ) {
       if (state.director) {
         state.next -= dt;
-        if (state.next <= 0 || shotDone(h)) {
+        // waiting at a light, the lane beside the car fills up where the tracking camera rides: cut away
+        const halted = h.speed < 2.5;
+        if (state.next <= 0 || shotDone(h) || (halted && state.id === 'side')) {
           let id = state.id;
-          for (let k = 0; k < 6 && id === state.id; k++) {
+          for (let k = 0; k < 8 && (id === state.id || (halted && id === 'side')); k++) {
             let tot = 0; for (const [, w] of DIRECTOR_POOL) tot += w;
             let r = rng.next() * tot;
             for (const [s, w] of DIRECTOR_POOL) { r -= w; if (r <= 0) { id = s; break; } }

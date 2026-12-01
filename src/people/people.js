@@ -9,7 +9,8 @@ import {
 import { GeoBuilder } from '../city/builder.js';
 import { Rng } from '../core/rng.js';
 import { lin } from '../core/math.js';
-import { ROAD_HALF, KERB_H } from '../world/config.js';
+import { ROAD_HALF, KERB_H, CROSS_HALF } from '../world/config.js';
+import { phaseAt, walkTime, lightAt, offsetFor, signalTime, PHASE, PERIOD, OFFSET_STEPS } from '../world/signals.js';
 
 const LIMB = { BODY: 0, LEG_L: 1, LEG_R: 2, ARM_L: 3, ARM_R: 4, UMBRELLA: 5, BAG: 6, COAT: 7, LONGHAIR: 8 };
 const SKIN = 0, HAIR = 1, TOP = 2, LOW = 3, SHOE = 4, BRELLA = 5, BAGC = 6;
@@ -95,6 +96,7 @@ export function createPeople({ scene, world, origin, atmosphere, camera, density
   const { road, layout } = world;
   const u = atmosphere.uniforms;
   const count = Math.round(300 * density);
+  const CROSSERS = Math.round(48 * Math.min(1.3, Math.max(0.5, density)));
   // Two crowds sharing one material: the full body for those near the camera, a lighter one beyond. Far
   // off a person is a few pixels tall, and 1,250 triangles squeezed into those pixels shade very slowly.
   function crowdGeometry(fine) {
@@ -103,7 +105,7 @@ export function createPeople({ scene, world, origin, atmosphere, camera, density
     for (const k of ['position', 'normal', 'aLimb', 'aWear']) geo.setAttribute(k, base.getAttribute(k));
     geo.setIndex(base.index);
     const attrs = ['iPos', 'iWalk', 'iTop', 'iLow'].map((k) => {
-      const a = new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4);
+      const a = new THREE.InstancedBufferAttribute(new Float32Array((count + CROSSERS) * 4), 4);
       a.setUsage(THREE.DynamicDrawUsage);
       geo.setAttribute(k, a);
       return a;
@@ -238,20 +240,67 @@ export function createPeople({ scene, world, origin, atmosphere, camera, density
     for (let i = 0; i < count; i++) people.push(spawn({}, sHero, 0));
   }
 
+  // ---- people crossing the avenue: they gather at the kerb as the avenue's green runs out, cross on the walk
+  // signal (the cross street's green) and are gone on the far pavement
+  const crossers = [];
+  const crossedCycle = new Map();     // junction -> the signal cycle its crossers were made for
+  function gather(sz) {
+    const cycle = Math.floor(signalTime.value / PERIOD - offsetFor(sz) / OFFSET_STEPS);    // a new crowd each cycle
+    if (crossedCycle.get(sz) === cycle) return;
+    crossedCycle.set(sz, cycle);
+    const busy = (crowd[layout.districtAt(sz).kind] ?? 1) / 1.6;
+    for (const zs of [1, -1]) {
+      for (const dirU of [1, -1]) {
+        const n = Math.round(rng.range(0.5, 3.5) * busy * Math.min(1.3, density));
+        for (let k = 0; k < n && crossers.length < CROSSERS; k++) {
+          const p = spawn({}, 0, 0);
+          p.sz = sz;
+          p.zc = sz + zs * (CROSS_HALF + 3.2) + rng.range(-1.4, 1.4);
+          p.dirU = dirU;
+          p.u = -dirU * (ROAD_HALF + rng.range(0.7, 2.4));
+          p.speed = rng.range(1.4, 1.75);
+          p.delay = rng.range(0, 2.2);           // reaction once the signal changes
+          crossers.push(p);
+        }
+      }
+    }
+  }
+
   const pt = {}, fr = {};
+  let near2 = 0, cx = 0, cz = 0, raining = false;
+  function put(x, y, z, heading, p, cadence) {
+    const dx = x - cx, dz = z - cz;
+    const c = !camera || dx * dx + dz * dz < near2 ? crowds[0] : crowds[1];
+    const [iPos, iWalk, iTop, iLow] = c.attrs, n = c.n++;
+    iPos.setXYZW(n, x, y, z, heading);
+    iWalk.setXYZW(n, p.phase, cadence, p.scale, raining && p.carries ? p.brella : 0);
+    iTop.setXYZW(n, p.top[0], p.top[1], p.top[2], p.bag);
+    iLow.setXYZW(n, p.low[0], p.low[1], p.low[2], p.tone);
+  }
   return {
     mesh,
-    reset,
+    reset(sHero) { reset(sHero); crossers.length = 0; crossedCycle.clear(); },
     update(dt, sHero) {
       walkT.value += dt;
-      const raining = u.rain.value > 0.25;
+      raining = u.rain.value > 0.25;
       // full detail while a person stands over ~100 px tall on a 1440p screen: ~30 m at a 40° lens
       const near = 30 * Math.tan(THREE.MathUtils.degToRad(20)) / Math.tan(THREE.MathUtils.degToRad((camera?.fov ?? 40) / 2));
-      const near2 = near * near;
-      const cx = camera ? camera.position.x : 0, cz = camera ? camera.position.z : 0;
+      near2 = near * near;
+      cx = camera ? camera.position.x : 0; cz = camera ? camera.position.z : 0;
       for (const c of crowds) c.n = 0;
       for (const p of people) {
-        p.s += p.speed * p.dir * dt;
+        // along the avenue they cross the side streets with the avenue's green, if enough of it is left
+        let step = p.speed * p.dir * dt;
+        p.waiting = false;
+        if (step) {
+          const z0 = road.zOfS(p.s);
+          const sz = layout.streetBeyond(z0 - p.dir * CROSS_HALF, p.dir);
+          if (sz !== null) {
+            const toKerb = (sz - p.dir * CROSS_HALF - z0) * p.dir;
+            if (toKerb > 0 && toKerb < 0.9 && phaseAt(sz) > PHASE.AV_AMBER - 14 / PERIOD) { step = 0; p.waiting = true; }
+          }
+        }
+        p.s += step;
         const rel = p.s - sHero;
         if (rel < -BEHIND) spawn(p, sHero, 1);
         else if (rel > AHEAD) spawn(p, sHero, -1);
@@ -259,16 +308,32 @@ export function createPeople({ scene, world, origin, atmosphere, camera, density
         road.frameZ(z, fr);
         const uu = p.side * (ROAD_HALF + p.off);
         road.point(z, uu, 0, pt);
+        // down off the kerb across a side street
+        const sz = layout.streetBeyond(z - CROSS_HALF, 1);
+        const onRoad = sz !== null && Math.abs(z - sz) < CROSS_HALF;
         // facing: along the pavement for walkers; idlers face the shops or wherever they chose
         let heading = fr.heading + (p.dir < 0 ? Math.PI : 0);
         if (p.idle) heading = fr.heading + p.side * p.heading0;
-        const dx = pt.x - cx, dz = pt.z - origin.z - cz;
-        const c = !camera || dx * dx + dz * dz < near2 ? crowds[0] : crowds[1];
-        const [iPos, iWalk, iTop, iLow] = c.attrs, n = c.n++;
-        iPos.setXYZW(n, pt.x, KERB_H, pt.z - origin.z, heading);
-        iWalk.setXYZW(n, p.phase, p.speed * 4.3 / p.scale, p.scale, raining && p.carries ? p.brella : 0);
-        iTop.setXYZW(n, p.top[0], p.top[1], p.top[2], p.bag);
-        iLow.setXYZW(n, p.low[0], p.low[1], p.low[2], p.tone);
+        put(pt.x, onRoad ? 0 : KERB_H, pt.z - origin.z, heading, p, p.waiting ? 0 : p.speed * 4.3 / p.scale);
+      }
+      // the avenue's crossings near the hero
+      const zHero = road.zOfS(sHero);
+      for (const sz of layout.streetsIn(zHero - 90, zHero + 320)) {
+        const ph = phaseAt(sz);
+        if (ph > PHASE.AV_AMBER - 10 / PERIOD && ph < PHASE.CROSS_GREEN) gather(sz);
+      }
+      for (let i = crossers.length - 1; i >= 0; i--) {
+        const p = crossers[i];
+        const z = p.zc;
+        if (Math.abs(z - zHero) > 420) { crossers.splice(i, 1); continue; }
+        const w = walkTime(p.sz);
+        const walking = (w > p.delay) || (p.u * p.dirU > -ROAD_HALF && lightAt(p.sz, false) === 'red');
+        if (walking) p.u += p.speed * p.dirU * dt;
+        if (p.u * p.dirU > ROAD_HALF + 2.5) { crossers.splice(i, 1); continue; }
+        road.frameZ(z, fr);
+        road.point(z, p.u, 0, pt);
+        const y = Math.abs(p.u) > ROAD_HALF ? KERB_H : 0;
+        put(pt.x, y, pt.z - origin.z, fr.heading + p.dirU * Math.PI / 2, p, walking ? p.speed * 4.3 / p.scale : 0);
       }
       for (const c of crowds) {
         c.geo.instanceCount = c.n;
