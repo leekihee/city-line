@@ -62,12 +62,13 @@ export function createTraffic({ scene, world, origin, atmosphere, density = 1 })
   const brake = uniform(0);
   // ?heroKind=suv (hatch, taxi, van) drives another body, for looking at the models up close
   const wantKind = new URLSearchParams(location.search).get('heroKind');
-  const heroKind = ['sedan', 'hatch', 'suv', 'taxi', 'van', 'bus'].includes(wantKind) ? wantKind : 'sedan';
-  const heroSpec = BODY[heroKind] ?? null;      // (the bus carries its own wheels)
+  const heroKind = ['sedan', 'hatch', 'suv', 'taxi', 'van', 'truck', 'bus'].includes(wantKind) ? wantKind : 'sedan';
+  const ownWheels = heroKind === 'bus' || heroKind === 'truck';      // built with their own wheels
+  const heroSpec = ownWheels ? null : BODY[heroKind];
   const heroMat = vehicleMaterial({ atmosphere, instanced: false, brake, paintNode: heroPaint, kind: heroKind });
   const hero = new THREE.Group();
   hero.name = 'hero';
-  const heroBody = new THREE.Mesh(buildVehicle(heroKind, { hero: true, wheels: false }), heroMat);
+  const heroBody = new THREE.Mesh(buildVehicle(heroKind, { hero: true, wheels: ownWheels }), heroMat);
   heroBody.castShadow = true;
   heroBody.receiveShadow = true;
   hero.add(heroBody);

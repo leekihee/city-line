@@ -43,14 +43,15 @@ const SPECS = {
   },
   hatch: {
     L: 4.2, hw: 0.9, clearance: 0.3, wheelR: 0.325, wheelbase: [-1.27, 1.3], track: 0.78, tumble: 0.75,
-    belt: [[-2.1, 0.98], [-1.9, 1.0], [-1.0, 0.99], [0.6, 0.95], [1.4, 0.88], [2.1, 0.7]],
+    belt: [[-2.1, 0.95], [-1.9, 0.97], [-1.0, 0.96], [0.6, 0.92], [1.4, 0.86], [2.1, 0.68]],
     sill: [[-2.1, 0.38], [-1.9, 0.3], [1.7, 0.3], [2.1, 0.4]],
     width: [[-2.1, 0.84], [-1.9, 0.89], [-1.2, 0.9], [1.4, 0.9], [1.9, 0.86], [2.1, 0.78]],
-    cabin: { rearBase: -2.08, roofStart: -1.5, roofEnd: 0.32, wsBase: 1.22, roof: 1.47 },
-    lamp: { style: 'oval', y: 0.7, h: 0.065, x0: 0.42, x1: 0.8 },
-    grille: { y0: 0.42, y1: 0.6, hw: 0.42 }, intake: 0.32,
-    tail: { style: 'pair', y: 1.02, h: 0.07, x0: 0.45 }, plateF: 0.36, plateR: 0.72,
-    pillars: { b: [0.02], c: -1.12 },
+    // the windscreen starts well behind the front axle: with its foot over the axle it read as a people carrier
+    cabin: { rearBase: -2.0, roofStart: -1.4, roofEnd: 0.12, wsBase: 0.93, roof: 1.45, fall: 0.08 },
+    lamp: { style: 'strip', y: 0.74, h: 0.026, x0: 0.4, x1: 0.83 },
+    grille: { y0: 0.44, y1: 0.58, hw: 0.4 }, intake: 0.32,
+    tail: { style: 'pair', y: 0.99, h: 0.045, x0: 0.42 }, plateF: 0.36, plateR: 0.7,
+    pillars: { b: [0.02], c: -1.1 }, spoiler: true,
   },
   suv: {
     L: 4.8, hw: 0.965, clearance: 0.42, wheelR: 0.39, wheelbase: [-1.43, 1.43], track: 0.84, tumble: 0.8, cladding: true, rails: true,
@@ -64,13 +65,13 @@ const SPECS = {
     pillars: { b: [0.02, -1.0], black: true },
   },
   van: {
-    L: 5.15, hw: 0.99, clearance: 0.36, wheelR: 0.36, wheelbase: [-1.6, 1.62], track: 0.86, tumble: 0.88,
-    belt: [[-2.575, 1.05], [-2.45, 1.12], [0.8, 1.12], [1.7, 1.06], [2.3, 0.98], [2.575, 0.82]],
+    L: 5.15, hw: 0.99, clearance: 0.36, wheelR: 0.36, wheelbase: [-1.6, 1.62], track: 0.86, tumble: 0.93,
+    belt: [[-2.575, 1.1], [-2.45, 1.2], [0.8, 1.19], [1.7, 1.1], [2.3, 0.99], [2.575, 0.82]],
     sill: [[-2.575, 0.5], [-2.45, 0.42], [2.35, 0.42], [2.575, 0.5]],
     width: [[-2.575, 0.92], [-2.4, 0.99], [2.2, 0.99], [2.575, 0.88]],
-    cabin: { rearBase: -2.56, roofStart: -2.5, roofEnd: 1.15, wsBase: 1.85, roof: 1.98 },
-    lamp: { style: 'strip', y: 0.9, h: 0.055, x0: 0.45, x1: 0.92 },
-    grille: { y0: 0.5, y1: 0.8, hw: 0.62 }, intake: 0.4,
+    cabin: { rearBase: -2.56, roofStart: -2.48, roofEnd: 1.12, wsBase: 1.85, roof: 1.95 },
+    lamp: { style: 'strip', y: 0.92, h: 0.032, x0: 0.48, x1: 0.92 }, drlBar: 0.97,
+    grille: { y0: 0.56, y1: 0.78, hw: 0.5 }, intake: 0.42, slider: true,
     tail: { style: 'pillar', y: 1.15, h: 0.32, x0: 0.82 }, plateF: 0.46, plateR: 0.66,
     pillars: { b: [0.15, -1.05], black: true },
   },
@@ -78,12 +79,13 @@ const SPECS = {
   truck: {
     L: 1.9, hw: 0.85, clearance: 0.45, wheelR: 0.33, wheelbase: [0.15], track: 0.72, tumble: 0.9, offset: 1.6,
     belt: [[-0.95, 1.22], [0.6, 1.2], [0.95, 1.12]],
-    sill: [[-0.95, 0.62], [0.95, 0.62]],
+    sill: [[-0.95, 0.44], [0.95, 0.42]],     // down to the wheel, which the arch then wraps
     width: [[-0.95, 0.84], [0.8, 0.85], [0.95, 0.8]],
     cabin: { rearBase: -0.96, roofStart: -0.93, roofEnd: 0.42, wsBase: 0.86, roof: 2.0 },
-    lamp: { style: 'oval', y: 0.86, h: 0.07, x0: 0.55, x1: 0.8 },
-    grille: { y0: 0.7, y1: 0.98, hw: 0.4 }, intake: 0.5,
-    tail: null, plateF: 0.58, plateR: null,
+    lamp: { style: 'strip', y: 0.84, h: 0.05, x0: 0.5, x1: 0.8 },
+    grille: { y0: 0.74, y1: 0.94, hw: 0.36 }, intake: 0.5,
+    tail: null, plateF: null, plateR: null,
+    pillars: { b: [], c: 1.1 },       // (in the truck's frame: the cab sits 1.6 m forward)
   },
 };
 SPECS.taxi = SPECS.sedan;
@@ -97,10 +99,11 @@ function body(spec, step) {
   const c = spec.cabin;
   const roofAt = (z, b) => {
     if (z <= c.rearBase || z >= c.wsBase) return b;
-    if (z < c.roofStart) { const t = (z - c.rearBase) / (c.roofStart - c.rearBase); return lerp(b, c.roof, Math.sin(t * Math.PI / 2) ** 0.8); }
+    if (z < c.roofStart) { const t = (z - c.rearBase) / (c.roofStart - c.rearBase); return lerp(b, c.roof - (c.fall ?? 0), Math.sin(t * Math.PI / 2) ** 0.8); }
     if (z > c.roofEnd) { const t = (c.wsBase - z) / (c.wsBase - c.roofEnd); return lerp(b, c.roof, Math.sin(t * Math.PI / 2) ** 0.9); }
     const t = (z - c.roofStart) / (c.roofEnd - c.roofStart);
-    return c.roof + Math.sin(t * Math.PI) * 0.02;
+    // (a hatch's roof falls away toward the back rather than running flat to the tail)
+    return c.roof + Math.sin(t * Math.PI) * 0.02 - (1 - t) ** 1.5 * (c.fall ?? 0);
   };
   // the sill lifts into an arch over each wheel
   const archAt = (z) => {
@@ -286,6 +289,17 @@ export function buildVehicle(kind, { hero = false, wheels = true } = {}) {
       B.geometry(pipe, M.makeTranslation(sx * 0.55, spec.clearance + 0.04, -spec.L / 2 + 0.12), { aPart: PART.CHROME });
     }
   }
+  // a roof spoiler over the hatch glass
+  if (spec.spoiler) {
+    const z = c.roofStart - 0.02;
+    const lip = new THREE.BoxGeometry(lofted.width(z) * spec.tumble * 1.9, 0.03, 0.24).rotateX(0.14);
+    B.geometry(lip, M.makeTranslation(0, lofted.roofAt(z, lofted.belt(z)) - 0.004, z - 0.06), { aPart: PART.PAINT });
+  }
+  // the sliding door's rail along the rear quarter, under the windows
+  if (spec.slider) for (const sx of [-1, 1]) {
+    const z0 = -1.05, z1 = -2.3, zm = (z0 + z1) / 2;
+    box(B, sx * (lofted.width(zm) + 0.006), lofted.belt(zm) - 0.02, zm, 0.014, 0.025, Math.abs(z1 - z0), PART.BLACK);
+  }
   if (kind === 'taxi') {
     box(B, 0, c.roof + 0.1, -0.35, 0.55, 0.17, 0.2, PART.TAXI);
     box(B, 0, c.roof + 0.015, -0.35, 0.6, 0.03, 0.24, PART.BLACK);
@@ -300,24 +314,47 @@ export function buildVehicle(kind, { hero = false, wheels = true } = {}) {
   return B.build();
 }
 
-/** The truck behind its cab: ladder chassis, a flat bed with drop sides, mudguards, lamps on the frame. */
+/** The truck behind its cab: ladder chassis, a low flat bed with ribbed aluminium drop sides, a guard
+ *  frame behind the cab, mudguards over the rear wheels and an under-run bar with the lamps. */
 function truckChassis(B, spec) {
-  const bedZ0 = -2.55, bedZ1 = 0.6, bedY = 0.86, bw = 0.86;
-  box(B, 0, 0.55, -0.6, 0.9, 0.2, 4.4, PART.BLACK);                                   // frame rails
-  box(B, 0, bedY, (bedZ0 + bedZ1) / 2, bw * 2, 0.08, bedZ1 - bedZ0, PART.BED);           // bed floor
-  for (const sx of [-1, 1]) box(B, sx * bw, bedY + 0.22, (bedZ0 + bedZ1) / 2, 0.04, 0.4, bedZ1 - bedZ0, PART.BED);
-  box(B, 0, bedY + 0.22, bedZ0, bw * 2, 0.4, 0.04, PART.BED);                            // tailgate
-  box(B, 0, bedY + 0.34, bedZ1, bw * 2, 0.64, 0.05, PART.BED);                           // headboard
-  // hinges and rope hooks along the drop sides
-  for (const sx of [-1, 1]) for (let z = bedZ0 + 0.4; z < bedZ1; z += 0.75) box(B, sx * (bw + 0.025), bedY + 0.08, z, 0.02, 0.06, 0.08, PART.BLACK);
-  // rear wheel mudguards
-  for (const sx of [-1, 1]) box(B, sx * spec.track, 0.78, -1.25, 0.26, 0.04, 0.85, PART.BLACK);
-  // tail lamps and plate on the rear cross-member
-  box(B, 0, 0.6, bedZ0 + 0.02, 1.6, 0.12, 0.08, PART.BLACK);
-  for (const sx of [-1, 1]) box(B, sx * 0.62, 0.6, bedZ0 - 0.03, 0.3, 0.1, 0.03, PART.TAIL);
-  box(B, 0, 0.6, bedZ0 - 0.03, 0.42, 0.1, 0.02, PART.PLATE);
-  // the cab's front bumper
-  box(B, 0, 0.5, 2.5, 1.66, 0.16, 0.14, PART.BLACK);
+  const bedZ0 = -2.55, bedZ1 = 0.62, bw = 0.86, frameTop = 0.66, bedY = frameTop + 0.04;
+  const len = bedZ1 - bedZ0, mid = (bedZ0 + bedZ1) / 2;
+  // frame rails and cross members, under the bed and tucked under the cab
+  for (const sx of [-1, 1]) box(B, sx * 0.4, frameTop - 0.08, -0.55, 0.1, 0.16, 4.5, PART.BLACK);
+  for (let z = bedZ0 + 0.2; z < bedZ1; z += 0.8) box(B, 0, frameTop - 0.08, z, 0.8, 0.12, 0.08, PART.BLACK);
+  // the bed floor sits on the frame, its edge trimmed in dark steel
+  box(B, 0, bedY, mid, bw * 2, 0.08, len, PART.BED);
+  box(B, 0, bedY - 0.07, mid, bw * 2 + 0.02, 0.06, len, PART.BLACK);
+  // drop sides: two panels a side between posts, each pressed with ribs, a rail along the top
+  const sideH = 0.4, y0 = bedY + 0.04, yc = y0 + sideH / 2;
+  const panelZ = [bedZ0, (bedZ0 + bedZ1) / 2, bedZ1];
+  for (const sx of [-1, 1]) {
+    box(B, sx * bw, yc, mid, 0.04, sideH, len, PART.BED);
+    for (const y of [y0 + 0.1, y0 + 0.2, y0 + 0.3]) box(B, sx * (bw + 0.022), y, mid, 0.012, 0.03, len - 0.06, PART.CHROME);
+    box(B, sx * bw, y0 + sideH + 0.015, mid, 0.07, 0.03, len + 0.02, PART.CHROME);
+    for (const z of panelZ) box(B, sx * (bw + 0.01), yc, z, 0.05, sideH + 0.04, 0.06, PART.BLACK);
+    // latches and rope hooks
+    for (const z of [bedZ0 + 0.7, mid + 0.3, bedZ1 - 0.5]) box(B, sx * (bw + 0.03), y0 + 0.06, z, 0.02, 0.05, 0.07, PART.BLACK);
+    // a mudguard arching over the rear wheels, and the side under-run rail
+    box(B, sx * spec.track, 0.72, -1.25, 0.3, 0.035, 0.84, PART.BLACK);
+    box(B, sx * (spec.track + 0.12), 0.56, -1.25, 0.03, 0.3, 0.84, PART.BLACK);
+    box(B, sx * 0.82, 0.48, -0.15, 0.04, 0.06, 1.6, PART.BLACK);
+  }
+  // tailgate, ribbed like the sides
+  box(B, 0, yc, bedZ0, bw * 2, sideH, 0.04, PART.BED);
+  for (const y of [y0 + 0.1, y0 + 0.2, y0 + 0.3]) box(B, 0, y, bedZ0 - 0.022, bw * 2 - 0.06, 0.03, 0.012, PART.CHROME);
+  // the guard frame behind the cab: two posts, rails and a mesh of bars
+  const gY = bedY + 0.04, gH = 0.95;
+  for (const sx of [-1, 1]) box(B, sx * (bw - 0.04), gY + gH / 2, bedZ1, 0.06, gH, 0.06, PART.BLACK);
+  for (const y of [gY + 0.02, gY + gH]) box(B, 0, y, bedZ1, bw * 2, 0.05, 0.06, PART.BLACK);
+  for (let x = -bw + 0.2; x < bw - 0.1; x += 0.16) box(B, x, gY + gH / 2, bedZ1, 0.025, gH, 0.025, PART.BLACK);
+  // under-run bar at the back carrying the lamps and the plate
+  box(B, 0, 0.46, bedZ0 + 0.05, 1.62, 0.14, 0.1, PART.BLACK);
+  for (const sx of [-1, 1]) box(B, sx * 0.62, 0.46, bedZ0 - 0.005, 0.32, 0.1, 0.03, PART.TAIL);
+  box(B, 0, 0.6, bedZ0 - 0.01, 0.42, 0.1, 0.02, PART.PLATE);
+  // the cab's bumper, fitted to the foot of its face
+  box(B, 0, 0.5, 2.52, 1.64, 0.2, 0.12, PART.BLACK);
+  box(B, 0, 0.5, 2.585, 0.42, 0.1, 0.02, PART.PLATE);
 }
 
 /** Where the hero's mirror glasses are (car frame), for the live mirror images: matrix, size, facing -Z. */

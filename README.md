@@ -58,7 +58,7 @@ Screen-space reflections are only traced while the streets are wet. Figures are 
 
 Single settings can be overridden in the URL for tuning, e.g. `?q=ultra&ao=1&shadowSize=2048`.
 
-URL options: `q=low|medium|high|ultra|auto`, `weather=auto|clear|rain`, `director=1`, `hud=0`, `cam=drone`, `time=0..1` (0 golden hour, 1 night), `dayspeed=2`, `mirrors=0` (no live mirror view in the cockpit), `heroKind=suv|hatch|taxi|van|bus` (drive another body, to look at it up close).
+URL options: `q=low|medium|high|ultra|auto`, `weather=auto|clear|rain`, `director=1`, `hud=0`, `cam=drone`, `time=0..1` (0 golden hour, 1 night), `dayspeed=2`, `mirrors=0` (no live mirror view in the cockpit), `heroKind=suv|hatch|taxi|van|truck|bus` (drive another body, to look at it up close).
 
 ## Tools
 
