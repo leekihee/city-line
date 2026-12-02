@@ -7,7 +7,7 @@
 // keep a gap that grows with speed, and brake for the car in front or for a stop line, which is treated
 // as a car standing still.
 import * as THREE from 'three/webgpu';
-import { buildVehicle, buildInterior, wheelGeometry, vehicleMaterial, interiorMaterial, BODY } from './carmodel.js';
+import { buildVehicle, buildInterior, wheelGeometry, vehicleMaterial, interiorMaterial, BODY, WHEEL_STYLE } from './carmodel.js';
 import { laneU, LANES, CROSS_HALF, ROAD_HALF } from '../world/config.js';
 import { lightAt, signalTime, noteHero } from '../world/signals.js';
 import { Rng } from '../core/rng.js';
@@ -77,11 +77,11 @@ export function createTraffic({ scene, world, origin, atmosphere, density = 1 })
   hero.add(cabin);
   const screen = createWindscreen({ atmosphere });
   hero.add(screen.group);
-  const wheelGeo = wheelGeometry(heroSpec?.wheelR ?? 0.5, 0.235, true);
+  const wheelGeo = [-1, 1].map((sx) => wheelGeometry(heroSpec?.wheelR ?? 0.5, 0.235, true, true, WHEEL_STYLE[heroKind], [sx]));
   const wheels = [];
   const B = heroSpec ?? { wheelbase: [], track: 0, wheelR: 0.5 };
   for (const z of B.wheelbase) for (const x of [-B.track, B.track]) {
-    const w = new THREE.Mesh(wheelGeo, heroMat);
+    const w = new THREE.Mesh(wheelGeo[x < 0 ? 0 : 1], heroMat);
     w.position.set(x, B.wheelR, z);
     w.castShadow = true;
     hero.add(w);

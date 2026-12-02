@@ -91,7 +91,7 @@ const SPECS = {
 SPECS.taxi = SPECS.sedan;
 export const BODY = SPECS;
 
-const RIGHT = 11;   // ring points on one side, bottom centre to roof centre
+const RIGHT = 13;   // ring points on one side, bottom centre to roof centre
 
 /** Builds the body loft. Returns { geo, parts } (parts per vertex). step: metres between sections. */
 function body(spec, step) {
@@ -133,9 +133,15 @@ function body(spec, step) {
     const gw = hw * 0.9, rw = hw * (spec.tumble ?? 0.73);
     const cabin = roof - bt > 0.03;
     const flatRoof = z > c.roofStart + 0.06 && z < c.roofEnd - 0.06;
+    // the flank: a lower door tucked in a little, then the character line (the widest, sharpest edge, where
+    // the light breaks), rising gently toward the tail, and the shoulder above it turning in to the glass
+    const fl = bt - yb;
+    const rise = (spec.crease ?? 0.04) * (1 - (z + half) / spec.L);
+    const cy = Math.min(bt - 0.1, yb + fl * 0.6 + rise);
     const pts = [
-      [0, yb, 0], [hw * 0.8, yb, 0], [hw * 0.975, yb + 0.07, 0], [hw, yb + (bt - yb) * 0.42, 0],
-      [hw * 0.997, bt - 0.075, 0], [hw * 0.955, bt - 0.012, 0], [gw, bt + 0.008, cabin ? 1 : 0],
+      [0, yb, 0], [hw * 0.8, yb, 0], [hw * 0.975, yb + 0.07, 0], [hw * 0.978, lerp(yb + 0.07, cy, 0.5), 0],
+      [hw, cy, 0], [hw * 0.978, Math.min(cy + 0.025, bt - 0.08), 0],
+      [hw * 0.972, bt - 0.075, 0], [hw * 0.952, bt - 0.012, 0], [gw, bt + 0.008, cabin ? 1 : 0],
       [lerp(gw, rw, 0.55) + 0.01, lerp(bt, roof, 0.55), cabin ? 1 : 0], [rw, roof - 0.035, 0],
       [rw * 0.55, roof - 0.004, cabin && !flatRoof ? 1 : 0], [0, roof, cabin && !flatRoof ? 1 : 0],
     ];
@@ -180,15 +186,34 @@ const box = (B, x, y, z, sx, sy, sz, part, rotY = 0) => {
   B.geometry(new THREE.BoxGeometry(sx, sy, sz), m, { aPart: part });
 };
 
+/** Which alloy each body wears. */
+export const WHEEL_STYLE = { sedan: 'twin', taxi: 'five', hatch: 'five', suv: 'six', van: 'steel', truck: 'steel', bus: 'steel' };
+
+/** One spoke from the hub out to the rim, on the face at x = 0 looking along +sx: it widens toward the rim
+ *  and its hub end stands proud, so the face is dished and catches light along each spoke. */
+function spokeGeometry(rimR, sx, hubW, rimW, dish, thick = 0.028) {
+  const g = new THREE.BoxGeometry(thick, 1, 1, 1, 2, 1);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const t = p.getY(i) + 0.5;                                   // 0 at the hub, 1 at the rim
+    p.setY(i, lerp(rimR * 0.2, rimR * 0.97, t));
+    p.setZ(i, p.getZ(i) * lerp(hubW, rimW, t * t) * rimR);
+    p.setX(i, p.getX(i) + sx * dish * (1 - t));
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
 /**
- * A wheel at the origin, axle along X: rounded tyre with a sidewall, and an alloy. detail: the hero's
- * ten-spoke alloy over a brake disc and caliper; otherwise a turbine-style dished face that reads right
- * whether it turns or not (traffic wheels do not spin).
+ * A wheel at the origin, axle along X: rounded tyre with a sidewall, and the alloy for its style (see
+ * WHEEL_STYLE). faces: which sides carry the alloy (+1, -1); a traffic car shows only the outer face, so
+ * it builds one wheel per side and leaves the inner face a dark disc. detail: the hero's, rounder, with a
+ * brake disc and caliper behind the spokes. Traffic wheels do not spin, so every style reads standing still.
  */
-export function wheelGeometry(r, w, detail = true, caliper = true) {
+export function wheelGeometry(r, w, detail = true, caliper = true, style = 'twin', faces = [-1, 1]) {
   const B = new GeoBuilder({ aPart: 1 });
   const prof = [];
-  const sidewall = r * 0.3;
+  const sidewall = r * (style === 'steel' ? 0.36 : 0.3);
   const steps = detail ? 8 : 4;
   for (let i = 0; i <= steps; i++) {
     const a = -Math.PI / 2 + (i / steps) * Math.PI;
@@ -197,45 +222,81 @@ export function wheelGeometry(r, w, detail = true, caliper = true) {
   const tyre = new THREE.LatheGeometry(prof, detail ? 32 : 18).rotateZ(Math.PI / 2);
   B.geometry(tyre, M.identity(), { aPart: PART.BLACK });
   const rimR = r - sidewall * 0.95;
-  const face = new THREE.CylinderGeometry(rimR, rimR, w * 0.86, detail ? 28 : 14, 1, true).rotateZ(Math.PI / 2);
+  const seg = detail ? 28 : 16;
+  const face = new THREE.CylinderGeometry(rimR, rimR, w * 0.86, seg, 1, true).rotateZ(Math.PI / 2);
   B.geometry(face, M.identity(), { aPart: PART.BLACK });
+  const at = (sx, d) => M.makeTranslation(sx * w * d, 0, 0);
   for (const sx of [-1, 1]) {
-    // the dark well behind the spokes
-    const disc = new THREE.CircleGeometry(rimR * 0.98, detail ? 28 : 14).rotateY(sx * Math.PI / 2);
-    B.geometry(disc, M.makeTranslation(sx * w * 0.2, 0, 0), { aPart: PART.BLACK });
+    // the dark well behind the spokes (and all there is on a face that is not shown)
+    const disc = new THREE.CircleGeometry(rimR * 0.98, seg).rotateY(sx * Math.PI / 2);
+    B.geometry(disc, at(sx, 0.2), { aPart: PART.BLACK });
+    if (!faces.includes(sx)) continue;
     // rim lip, in satin gunmetal (polished chrome caught a low sun as a glowing ring round the tyre)
-    const lip = new THREE.TorusGeometry(rimR * 0.97, 0.016, 4, detail ? 32 : 16).rotateY(Math.PI / 2);
-    B.geometry(lip, M.makeTranslation(sx * w * 0.4, 0, 0), { aPart: PART.DISC });
-    const hub = new THREE.CylinderGeometry(rimR * 0.2, rimR * 0.26, 0.05, 12).rotateZ(Math.PI / 2);
-    B.geometry(hub, M.makeTranslation(sx * w * 0.42, 0, 0), { aPart: PART.CHROME });
-    if (detail) {
-      // brake disc and a caliper at the back of it
-      const rotor = new THREE.CylinderGeometry(rimR * 0.82, rimR * 0.82, 0.03, 28).rotateZ(Math.PI / 2);
-      B.geometry(rotor, M.makeTranslation(sx * w * 0.24, 0, 0), { aPart: PART.DISC });
-      if (caliper) {
-        // a compact caliper hugging the disc's edge, rounded so it does not read as a red tile
-        const cal = new THREE.CapsuleGeometry(rimR * 0.1, rimR * 0.22, 3, 8).scale(0.55, 1, 1);
-        cal.translate(0, rimR * 0.66, 0).rotateX(-0.6);
-        B.geometry(cal, M.makeTranslation(sx * w * 0.27, 0, 0), { aPart: PART.CALIPER });
+    const lip = new THREE.TorusGeometry(rimR * 0.97, 0.016, 4, detail ? 32 : 18).rotateY(Math.PI / 2);
+    B.geometry(lip, at(sx, 0.4), { aPart: PART.DISC });
+    // brake disc behind the spokes
+    if (style !== 'steel') {
+      const rotor = detail
+        ? new THREE.CylinderGeometry(rimR * 0.68, rimR * 0.68, 0.03, 28).rotateZ(Math.PI / 2)
+        : new THREE.RingGeometry(rimR * 0.3, rimR * 0.68, 14).rotateY(sx * Math.PI / 2);
+      B.geometry(rotor, at(sx, 0.24), { aPart: PART.DISC });
+    }
+    if (detail && caliper && style !== 'steel') {
+      // a compact caliper hugging the disc's edge, rounded so it does not read as a red tile
+      const cal = new THREE.CapsuleGeometry(rimR * 0.1, rimR * 0.22, 3, 8).scale(0.55, 1, 1);
+      cal.translate(0, rimR * 0.66, 0).rotateX(-0.6);
+      B.geometry(cal, at(sx, 0.27), { aPart: PART.CALIPER });
+    }
+    const spokes = (n, hubW, rimW, dish, part = PART.CHROME, twist = 0, pair = 0) => {
+      for (let k = 0; k < n; k++) for (const s of pair ? [-1, 1] : [0]) {
+        const g = spokeGeometry(rimR, sx, hubW, rimW, dish).rotateX((k / n) * Math.PI * 2 + twist + s * pair);
+        B.geometry(g, at(sx, 0.36), { aPart: part });
       }
-      // ten slim spokes in five pairs, swept a little forward
-      for (let k = 0; k < 10; k++) {
-        const a = (k / 10) * Math.PI * 2 + (k % 2 ? 0.1 : -0.1);
-        const spoke = new THREE.BoxGeometry(0.03, rimR * 0.78, rimR * 0.085);
-        spoke.translate(0, rimR * 0.52, 0).rotateX(a);
-        B.geometry(spoke, M.makeTranslation(sx * w * 0.39, 0, 0), { aPart: PART.CHROME });
+    };
+    const hub = (rad, nuts) => {
+      const cap = new THREE.CylinderGeometry(rimR * rad * 0.8, rimR * rad, 0.05, 12).rotateZ(-sx * Math.PI / 2);
+      B.geometry(cap, at(sx, 0.42), { aPart: PART.CHROME });
+      const badge = new THREE.CircleGeometry(rimR * rad * 0.5, 10).rotateY(sx * Math.PI / 2);
+      B.geometry(badge, M.makeTranslation(sx * (w * 0.42 + 0.026), 0, 0), { aPart: PART.BLACK });
+      for (let k = 0; k < nuts; k++) {
+        const a = (k / nuts) * Math.PI * 2 + Math.PI / nuts;
+        const nut = new THREE.CylinderGeometry(0.011, 0.011, 0.03, 6).rotateZ(Math.PI / 2).translate(0, rimR * (rad + 0.08), 0).rotateX(a);
+        B.geometry(nut, at(sx, 0.43), { aPart: PART.BLACK });
       }
-      for (let k = 0; k < 5; k++) {
-        const a = (k / 5) * Math.PI * 2 + Math.PI / 5;
-        const nut = new THREE.CylinderGeometry(0.012, 0.012, 0.03, 6).rotateZ(Math.PI / 2).translate(0, rimR * 0.13, 0).rotateX(a);
-        B.geometry(nut, M.makeTranslation(sx * w * 0.45, 0, 0), { aPart: PART.BLACK });
+    };
+    if (style === 'twin') {
+      // five pairs of slim spokes, close at the hub and parting toward the rim
+      spokes(5, 0.1, 0.15, 0.025, PART.CHROME, 0, 0.12);
+      hub(0.2, detail ? 5 : 0);
+    } else if (style === 'five') {
+      // five broad spokes that flare out to the rim, over a darker inner face
+      spokes(5, 0.12, 0.34, 0.03);
+      hub(0.22, detail ? 5 : 0);
+    } else if (style === 'six') {
+      // six chunky spokes, each with a dark pocket down its middle
+      spokes(6, 0.14, 0.24, 0.035);
+      for (let k = 0; k < 6; k++) {
+        const g = spokeGeometry(rimR * 0.92, sx, 0.04, 0.08, 0.035, 0.03).rotateX((k / 6) * Math.PI * 2);
+        B.geometry(g, at(sx, 0.375), { aPart: PART.DISC });
       }
+      hub(0.24, detail ? 6 : 0);
     } else {
-      // turbine face: a dished cone of bright metal with a dark inner ring
-      const cone = new THREE.CylinderGeometry(rimR * 0.3, rimR * 0.9, 0.06, 16, 1, true).rotateZ(-sx * Math.PI / 2);
-      B.geometry(cone, M.makeTranslation(sx * w * 0.36, 0, 0), { aPart: PART.CHROME });
-      const ring = new THREE.TorusGeometry(rimR * 0.62, 0.02, 3, 16).rotateY(Math.PI / 2);
-      B.geometry(ring, M.makeTranslation(sx * w * 0.38, 0, 0), { aPart: PART.BLACK });
+      // a steel wheel: a pressed silver dish with a ring of vent holes and a plain hub with its nuts
+      const dish = new THREE.CylinderGeometry(rimR * 0.74, rimR * 0.95, 0.05, seg, 1, true).rotateZ(-sx * Math.PI / 2);
+      B.geometry(dish, at(sx, 0.34), { aPart: PART.BED });
+      const plate = new THREE.CircleGeometry(rimR * 0.75, seg).rotateY(sx * Math.PI / 2);
+      B.geometry(plate, M.makeTranslation(sx * (w * 0.34 + 0.025), 0, 0), { aPart: PART.BED });
+      for (let k = 0; k < 8; k++) {
+        const hole = new THREE.CircleGeometry(rimR * 0.07, 8).rotateY(sx * Math.PI / 2).translate(0, rimR * 0.55, 0).rotateX((k / 8) * Math.PI * 2);
+        B.geometry(hole, M.makeTranslation(sx * (w * 0.34 + 0.027), 0, 0), { aPart: PART.BLACK });
+      }
+      const boss = new THREE.CylinderGeometry(rimR * 0.2, rimR * 0.24, 0.05, 10).rotateZ(-sx * Math.PI / 2);
+      B.geometry(boss, at(sx, 0.4), { aPart: PART.DISC });
+      for (let k = 0; k < (detail ? 8 : 6); k++) {
+        const n = detail ? 8 : 6;
+        const nut = new THREE.CylinderGeometry(0.014, 0.014, 0.03, 6).rotateZ(Math.PI / 2).translate(0, rimR * 0.32, 0).rotateX((k / n) * Math.PI * 2);
+        B.geometry(nut, M.makeTranslation(sx * (w * 0.34 + 0.03), 0, 0), { aPart: PART.CHROME });
+      }
     }
   }
   return B.build();
@@ -307,9 +368,14 @@ export function buildVehicle(kind, { hero = false, wheels = true } = {}) {
   if (kind === 'truck') truckChassis(B, spec);
 
   if (wheels) {
-    const wg = wheelGeometry(spec.wheelR, kind === 'truck' ? 0.2 : 0.235, hero, true);
+    // one wheel per side, with the alloy only on its outer face
+    const ww = kind === 'truck' ? 0.2 : 0.235;
+    const wg = [-1, 1].map((sx) => wheelGeometry(spec.wheelR, ww, hero, true, WHEEL_STYLE[kind], [sx]));
     const zs = kind === 'truck' ? [1.75, -1.25] : spec.wheelbase;
-    for (const z of zs) for (const x of [-spec.track, spec.track]) B.geometry(wg, M.makeTranslation(x, spec.wheelR, z), (i) => ({ aPart: wg.attributes.aPart.getX(i) }));
+    for (const z of zs) for (const sx of [-1, 1]) {
+      const g = wg[(sx + 1) / 2];
+      B.geometry(g, M.makeTranslation(sx * spec.track, spec.wheelR, z), (i) => ({ aPart: g.attributes.aPart.getX(i) }));
+    }
   }
   return B.build();
 }
@@ -614,12 +680,15 @@ function buildBus(B) {
   pod(-2.9, 1.9, W - 0.9, 0.3);
 
   // wheels: singles at the front, doubled at the back
-  const wg = wheelGeometry(wheelR, 0.3, false);
-  const put = (x, z) => B.geometry(wg, M.makeTranslation(x, wheelR, z), (i) => ({ aPart: wg.attributes.aPart.getX(i) }));
+  const wg = [-1, 1].map((sx) => wheelGeometry(wheelR, 0.3, false, false, 'steel', [sx]));
+  const put = (sx, x, z) => {
+    const g = wg[(sx + 1) / 2];
+    B.geometry(g, M.makeTranslation(sx * x, wheelR, z), (i) => ({ aPart: g.attributes.aPart.getX(i) }));
+  };
   for (const sx of [-1, 1]) {
-    put(sx * (side - 0.17), axles[1]);
-    put(sx * (side - 0.17), axles[0]);
-    put(sx * (side - 0.48), axles[0]);
+    put(sx, side - 0.17, axles[1]);
+    put(sx, side - 0.17, axles[0]);
+    put(sx, side - 0.48, axles[0]);
   }
   return B.build();
 }
@@ -699,7 +768,30 @@ export function vehicleMaterial({ atmosphere, instanced, paint = 0x1c2c44, brake
     const doors = kind === 'truck' ? [off + 0.55, off - 0.88] : kind === 'van' ? [1.4, 0.15, -1.05] : [1.02, 0.02, -1.0];
     let cuts = float(0);
     for (const dz of doors) cuts = max(cuts, seam(p.z, dz));
-    gaps = cuts.mul(lowSide).mul(onPaint.select(float(1), float(0)));
+    cuts = cuts.mul(lowSide);
+    // the bonnet's shut lines along the tops of the wings, a saloon's boot lid, a tailgate's edges
+    const c = spec.cabin, hwS = spec.hw;
+    const top = smoothstep(0.45, 0.65, nl.y);
+    if (kind !== 'truck') {
+      const bonnet = smoothstep(c.wsBase + 0.06 + off, c.wsBase + 0.1 + off, p.z).mul(top).mul(smoothstep(zf - 0.12, zf - 0.2, p.z));
+      cuts = max(cuts, seam(ax, hwS * 0.76).mul(bonnet));
+    }
+    if (kind === 'sedan' || kind === 'taxi') {
+      const deck = smoothstep(c.rearBase - 0.02, c.rearBase - 0.06, p.z).mul(top).mul(smoothstep(zr + 0.1, zr + 0.18, p.z));
+      cuts = max(cuts, seam(ax, hwS * 0.74).mul(deck));
+      cuts = max(cuts, seam(p.z, c.rearBase - 0.05).mul(top).mul(smoothstep(hwS * 0.76, hwS * 0.72, ax)));
+    } else if (kind !== 'truck') {
+      const gate = rear.mul(smoothstep(spec.intake + 0.08, spec.intake + 0.12, p.y));
+      cuts = max(cuts, seam(ax, hwS * 0.8).mul(gate));
+    }
+    // a fuel filler flap on the right-hand rear wing
+    if (kind !== 'truck' && kind !== 'van') {
+      const fz = Math.min(spec.wheelbase[0] + 0.02, -1.12), fy = curve(spec.belt)(fz) - 0.13, h = 0.055;
+      const outer = band(p.z, fz - h, fz + h).mul(band(p.y, fy - h, fy + h));
+      const inner = band(p.z, fz - h + 0.006, fz + h - 0.006).mul(band(p.y, fy - h + 0.006, fy + h - 0.006));
+      cuts = max(cuts, outer.sub(inner).max(0).mul(smoothstep(-0.5, -0.7, p.x)).mul(side));
+    }
+    gaps = cuts.mul(onPaint.select(float(1), float(0)));
 
     // decide what each paint pixel really is (ids as in PART)
     const pick = (mask, id, base) => select(onPaint.and(mask.greaterThan(0.5)), float(id), base);
