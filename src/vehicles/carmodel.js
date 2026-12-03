@@ -423,9 +423,21 @@ function truckChassis(B, spec) {
   box(B, 0, 0.46, bedZ0 + 0.05, 1.62, 0.14, 0.1, PART.BLACK);
   for (const sx of [-1, 1]) box(B, sx * 0.62, 0.46, bedZ0 - 0.005, 0.32, 0.1, 0.03, PART.TAIL);
   box(B, 0, 0.6, bedZ0 - 0.01, 0.42, 0.1, 0.02, PART.PLATE);
-  // the cab's bumper, fitted to the foot of its face
-  box(B, 0, 0.5, 2.52, 1.64, 0.2, 0.12, PART.BLACK);
-  box(B, 0, 0.5, 2.585, 0.42, 0.1, 0.02, PART.PLATE);
+  // the cab's bumper: tucked up under the face and wrapping round its corners to the front wheels, in
+  // satin grey over a black lip, with a pair of fog lamps (a straight bar across stood off it like a crate)
+  const bz = 2.5, by = 0.5, bh = 0.22;
+  box(B, 0, by, bz, 1.22, bh, 0.14, PART.DISC);
+  box(B, 0, by - bh / 2 - 0.03, bz - 0.02, 1.16, 0.06, 0.12, PART.BLACK);
+  box(B, 0, by + bh / 2 + 0.004, bz - 0.03, 1.2, 0.012, 0.1, PART.BLACK);       // shadow line under the cab
+  for (const sx of [-1, 1]) {
+    // the corner turning back, then a short return along the side to the arch
+    box(B, sx * 0.68, by, bz - 0.06, 0.2, bh, 0.14, PART.DISC, sx * 0.6);
+    box(B, sx * 0.78, by, bz - 0.24, 0.1, bh, 0.24, PART.DISC);
+    box(B, sx * 0.68, by - bh / 2 - 0.03, bz - 0.08, 0.18, 0.06, 0.12, PART.BLACK, sx * 0.6);
+    const fog = new THREE.CylinderGeometry(0.04, 0.04, 0.02, 12).rotateX(Math.PI / 2);
+    B.geometry(fog, M.makeTranslation(sx * 0.46, by - 0.02, bz + 0.072), { aPart: PART.HEAD });
+  }
+  box(B, 0, by + 0.01, bz + 0.075, 0.42, 0.1, 0.02, PART.PLATE);
 }
 
 /** Where the hero's mirror glasses are (car frame), for the live mirror images: matrix, size, facing -Z. */
@@ -887,7 +899,15 @@ export function vehicleMaterial({ atmosphere, instanced, paint = 0x1c2c44, brake
   const lit = select(is(4), head, select(is(5), tail, select(is(7), taxi, select(is(10), drl, select(is(8), plate, select(is(11), screen, vec3(0)))))));
   // a bus's saloon is lit after dark, and its windows glow with it
   // (brightest under the ceiling lights, dimmer down where the seats and standing people are)
-  const saloon = kind === 'bus' ? select(is(1), vec3(0.78, 0.86, 0.95).mul(night.mul(smoothstep(1.3, 2.5, p.y).mul(0.3).add(0.08))), vec3(0)) : vec3(0);
+  // By day the saloon shows faintly through the glass: light from the far windows above the seat backs,
+  // the rows of seats darker below (the glass alone read as a black band)
+  let saloon = vec3(0);
+  if (kind === 'bus') {
+    const seats = smoothstep(1.62, 1.56, p.y).mul(band(fract(p.z.mul(1.25)), 0.12, 0.5)).mul(smoothstep(0.9, 1.0, p.y));
+    const day = float(1).sub(night).mul(smoothstep(1.4, 2.0, p.y).mul(0.028).add(0.006).mul(float(1).sub(seats.mul(0.85))));
+    const lamps = night.mul(smoothstep(1.3, 2.5, p.y).mul(0.3).add(0.08));
+    saloon = select(is(1), vec3(0.78, 0.86, 0.95).mul(lamps).add(vec3(0.62, 0.64, 0.62).mul(day)), vec3(0));
+  }
   m.emissiveNode = lit.add(saloon).add(skyR.mul(mirror));
   return m;
 }
