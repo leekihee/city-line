@@ -16,7 +16,7 @@ import { uniform } from 'three/tsl';
 import { createWindscreen } from './windscreen.js';
 
 const KINDS = [['sedan', 5], ['suv', 3], ['hatch', 2], ['taxi', 2], ['van', 1.2], ['truck', 1], ['bus', 0.6]];
-const LENGTH = { sedan: 4.85, suv: 4.75, hatch: 4.15, taxi: 4.85, van: 5.15, truck: 5.1, bus: 11.2 };
+const LENGTH = { sedan: 4.75, suv: 4.75, hatch: 4.15, taxi: 4.75, van: 5.15, truck: 5.1, bus: 11.2 };
 const PAINTS = [
   [0xe9e9e6, 5], [0x1a1a1c, 4], [0x9a9da0, 4], [0x5a5e63, 3], [0x2b3b55, 1.5], [0x7a1d1d, 1], [0xd8d4c8, 1.5], [0x3c4a3a, 0.5], [0x1f3550, 1],
 ];

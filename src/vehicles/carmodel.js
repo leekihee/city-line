@@ -31,18 +31,20 @@ function curve(points) {
 // lamps, grille and plates are painted on the body (lamp: style, height, half height, x range).
 const SPECS = {
   sedan: {
-    L: 4.92, hw: 0.935, clearance: 0.3, wheelR: 0.345, wheelbase: [-1.42, 1.46], track: 0.81, tumble: 0.73,
-    belt: [[-2.46, 0.86], [-2.3, 0.97], [-1.9, 1.0], [-1.2, 0.99], [0.4, 0.97], [1.2, 0.93], [2.0, 0.86], [2.46, 0.7]],
-    sill: [[-2.46, 0.44], [-2.3, 0.34], [-1.9, 0.3], [1.9, 0.3], [2.3, 0.32], [2.46, 0.4]],
-    width: [[-2.46, 0.8], [-2.25, 0.9], [-1.6, 0.935], [1.6, 0.935], [2.2, 0.9], [2.46, 0.8]],
-    cabin: { rearBase: -1.72, roofStart: -0.95, roofEnd: 0.28, wsBase: 1.22, roof: 1.45 },
+    // a mid-size saloon: 4.75 m on a 2.8 m wheelbase, a short deck and a cabin that runs into a fastback
+    // (the 4.9 m body with a flat, low glasshouse from axle to axle read as a limousine)
+    L: 4.75, hw: 0.93, clearance: 0.3, wheelR: 0.345, wheelbase: [-1.38, 1.42], track: 0.76, tumble: 0.72,
+    belt: [[-2.375, 0.86], [-2.22, 0.96], [-1.8, 0.99], [-1.1, 0.98], [0.4, 0.96], [1.15, 0.92], [1.95, 0.85], [2.375, 0.7]],
+    sill: [[-2.375, 0.44], [-2.22, 0.34], [-1.85, 0.3], [1.85, 0.3], [2.22, 0.32], [2.375, 0.4]],
+    width: [[-2.375, 0.8], [-2.17, 0.9], [-1.55, 0.93], [1.55, 0.93], [2.12, 0.9], [2.375, 0.8]],
+    cabin: { rearBase: -1.86, roofStart: -0.72, roofEnd: 0.22, wsBase: 1.1, roof: 1.47 },
     lamp: { style: 'strip', y: 0.72, h: 0.032, x0: 0.3, x1: 0.88 }, drlBar: 0.79,
     grille: { y0: 0.47, y1: 0.63, hw: 0.48 }, intake: 0.46,
     tail: { style: 'bar', y: 0.9, h: 0.03 }, plateF: 0.53, plateR: 0.62,
-    pillars: { b: [0.02], c: -1.06 },
+    pillars: { b: [0.0], c: -1.02 },
   },
   hatch: {
-    L: 4.2, hw: 0.9, clearance: 0.3, wheelR: 0.325, wheelbase: [-1.27, 1.3], track: 0.78, tumble: 0.75,
+    L: 4.2, hw: 0.9, clearance: 0.3, wheelR: 0.325, wheelbase: [-1.27, 1.3], track: 0.725, tumble: 0.75,
     belt: [[-2.1, 0.95], [-1.9, 0.97], [-1.0, 0.96], [0.6, 0.92], [1.4, 0.86], [2.1, 0.68]],
     sill: [[-2.1, 0.38], [-1.9, 0.3], [1.7, 0.3], [2.1, 0.4]],
     width: [[-2.1, 0.84], [-1.9, 0.89], [-1.2, 0.9], [1.4, 0.9], [1.9, 0.86], [2.1, 0.78]],
@@ -54,7 +56,7 @@ const SPECS = {
     pillars: { b: [0.02], c: -1.1 }, spoiler: true,
   },
   suv: {
-    L: 4.8, hw: 0.965, clearance: 0.42, wheelR: 0.39, wheelbase: [-1.43, 1.43], track: 0.84, tumble: 0.8, cladding: true, rails: true,
+    L: 4.8, hw: 0.965, clearance: 0.42, wheelR: 0.39, wheelbase: [-1.43, 1.43], track: 0.79, tumble: 0.8, cladding: true, rails: true,
     belt: [[-2.4, 1.1], [-2.2, 1.15], [-1.0, 1.14], [0.6, 1.11], [1.5, 1.06], [2.15, 0.97], [2.4, 0.8]],
     sill: [[-2.4, 0.5], [-2.2, 0.43], [2.1, 0.43], [2.4, 0.52]],
     width: [[-2.4, 0.88], [-2.2, 0.95], [-1.6, 0.965], [1.6, 0.965], [2.2, 0.93], [2.4, 0.84]],
@@ -65,7 +67,7 @@ const SPECS = {
     pillars: { b: [0.02, -1.0], black: true },
   },
   van: {
-    L: 5.15, hw: 0.99, clearance: 0.36, wheelR: 0.36, wheelbase: [-1.6, 1.62], track: 0.86, tumble: 0.93,
+    L: 5.15, hw: 0.99, clearance: 0.36, wheelR: 0.36, wheelbase: [-1.6, 1.62], track: 0.81, tumble: 0.93,
     belt: [[-2.575, 1.1], [-2.45, 1.2], [0.8, 1.19], [1.7, 1.1], [2.3, 0.99], [2.575, 0.82]],
     sill: [[-2.575, 0.5], [-2.45, 0.42], [2.35, 0.42], [2.575, 0.5]],
     width: [[-2.575, 0.92], [-2.4, 0.99], [2.2, 0.99], [2.575, 0.88]],
@@ -126,6 +128,9 @@ function body(spec, step) {
     const round = Math.sqrt(Math.max(0.0, 1 - end * end));
     const b = belt(z);
     const yb0 = Math.max(sill(z), archAt(z));
+    // over a wheel the arch's edge stands out to the full width, so the tyre sits under it rather than
+    // outboard of a body that curls in beneath it
+    const arch = ss(sill(z) + 0.02, sill(z) + 0.12, archAt(z));
     const yb = lerp(yb0, (yb0 + b) / 2, end * end * 0.3);
     const bt = lerp(b, (yb0 + b) / 2 + 0.05, end * end * 0.35);
     const roof = Math.max(bt, roofAt(z, bt));
@@ -139,7 +144,7 @@ function body(spec, step) {
     const rise = (spec.crease ?? 0.04) * (1 - (z + half) / spec.L);
     const cy = Math.min(bt - 0.1, yb + fl * 0.6 + rise);
     const pts = [
-      [0, yb, 0], [hw * 0.8, yb, 0], [hw * 0.975, yb + 0.07, 0], [hw * 0.978, lerp(yb + 0.07, cy, 0.5), 0],
+      [0, yb, 0], [hw * lerp(0.8, 0.955, arch), yb, 0], [hw * lerp(0.975, 0.99, arch), yb + 0.07, 0], [hw * 0.978, lerp(yb + 0.07, cy, 0.5), 0],
       [hw, cy, 0], [hw * 0.978, Math.min(cy + 0.025, bt - 0.08), 0],
       [hw * 0.972, bt - 0.075, 0], [hw * 0.952, bt - 0.012, 0], [gw, bt + 0.008, cabin ? 1 : 0],
       [lerp(gw, rw, 0.55) + 0.01, lerp(bt, roof, 0.55), cabin ? 1 : 0], [rw, roof - 0.035, 0],
