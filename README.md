@@ -1,5 +1,7 @@
 # City Line
 
+**Live: <https://leekihee.github.io/city-line/>** (needs a browser with WebGPU: a current Chrome or Edge)
+
 An endless drive down a modern Asian city avenue, from golden hour to night, in a browser tab.
 three.js on WebGPU. The city, the cars, the trees, the signs, the river, the sky and the sound are all
 made in code: there are no image, model or audio files.
@@ -20,7 +22,10 @@ wipers sweep the windscreen.
 
 ## Running it
 
-Open `index.html` in a current Chrome or Edge (it is one self-contained file). To work on it:
+Play it at <https://leekihee.github.io/city-line/>, or open `index.html` in a current Chrome or Edge (it
+is one self-contained file). The site is GitHub Pages serving that same `index.html` from the root of
+`main`, so a push with a rebuilt `index.html` (`npm run build`, then copy `dist/index.html` over it)
+updates it within a minute or two. To work on it:
 
 ```
 npm install
